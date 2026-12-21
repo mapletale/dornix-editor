@@ -144,7 +144,9 @@ def test_windows_russian_ui(wterm, tmp_path):
     assert not t.p.isalive(), t.text()
 
 
-def test_windows_glyphs(wterm, tmp_path):
+@pytest.mark.parametrize("redraw", ["", "1"])
+def test_windows_glyphs(wterm, tmp_path, redraw, monkeypatch):
+    monkeypatch.setenv("DED_WIN_REDRAW", redraw)
     f = tmp_path / "g.txt"
     sample = "A—B “C” «D» ёЁ €… ─│┌ ■√ é日"
     f.write_text(sample + "\n", encoding="utf-8")
@@ -152,6 +154,10 @@ def test_windows_glyphs(wterm, tmp_path):
     t.wait_for("A")
     time.sleep(1)
     line = [l for l in t.text().split("\n") if "A" in l and "B" in l]
-    print("=== glyphs:", ascii(line), ascii("".join(t.raw)[-3000:]))
+    print("=== glyphs:", ascii(line))
+    t.keys("\x1b[F", "Z", wait=1)
+    line2 = [l for l in t.text().split("\n") if "A" in l and "B" in l]
+    print("=== glyphs after typing (redraw=%r):" % redraw, ascii(line2))
     t.close()
     assert line and sample[:10] in line[0], ascii(line)
+    assert line2 and sample[:10] in line2[0], ascii(line2)

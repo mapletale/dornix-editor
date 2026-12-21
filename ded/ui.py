@@ -6,6 +6,8 @@ import stat
 import time
 
 from .i18n import _
+
+_WIN_REDRAW = bool(os.environ.get("DED_WIN_REDRAW"))
 from .textutil import display_width, char_width, to_latin, to_cyrillic
 
 
@@ -169,6 +171,8 @@ class UI:
     cursor_vis = 1
 
     def refresh(self, cursor=None):
+        if _WIN_REDRAW:
+            self.scr.touchwin()
         if cursor:
             try:
                 curses.curs_set(self.cursor_vis)
