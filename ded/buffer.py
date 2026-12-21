@@ -1,0 +1,262 @@
+"""Текстовый буфер: строки, правки с отменой/повтором, загрузка и сохранение."""
+
+import os
+import tempfile
+import time
+
+from . import encodings
+
+MERGEABLE = {"type", "space", "backspace", "delete", "draw"}
+UNDO_LIMIT = 5000
+
+
+class Group:
+    __slots__ = ("id", "kind", "ops", "before", "after", "closed", "time")
+
+    def __init__(self, gid, kind, before):
+        self.id = gid
+        self.kind = kind
+        self.ops = []
+        self.before = before
+        self.after = before
+        self.closed = False
+        self.time = time.monotonic()
+
+
+class Buffer:
+    def __init__(self, path=None):
+        self.lines = [""]
+        self.path = path
+        self.encoding = "utf-8"
+        self.eol = "\n"
+        self.readonly = False
+        self.undo_stack = []
+        self.redo_stack = []
+        self._next_id = 1
+        self._cur = None
+        self._pending = ("edit", (0, 0))
+        self.saved_id = 0
+        self.mtime = None
+
+    # ---------------------------------------------------------- состояние
+    @property
+    def state_id(self):
+        return self.undo_stack[-1].id if self.undo_stack else 0
+
+    @property
+    def modified(self):
+        return self.state_id != self.saved_id
+
+    @property
+    def name(self):
+        return os.path.basename(self.path) if self.path else "Без имени"
+
+    def __len__(self):
+        return len(self.lines)
+
+    # ---------------------------------------------------------- отмена
+    def begin(self, kind, cursor):
+        """Начать (или продолжить) группу правок."""
+        g = self.undo_stack[-1] if self.undo_stack else None
+        if (g is not None and not g.closed and g.kind == kind and kind in MERGEABLE
+                and g.after == cursor and time.monotonic() - g.time < 3.0):
+            self._cur = g
+            return
+        if g is not None:
+            g.closed = True
+        self._cur = None
+        self._pending = (kind, cursor)
+
+    def end(self, cursor):
+        if self._cur is not None:
+            self._cur.after = cursor
+            self._cur.time = time.monotonic()
+
+    def close_group(self):
+        if self.undo_stack:
+            self.undo_stack[-1].closed = True
+        self._cur = None
+
+    def _record(self, op):
+        if self._cur is None:
+            kind, cursor = self._pending
+            g = Group(self._next_id, kind, cursor)
+            self._next_id += 1
+            self.undo_stack.append(g)
+            if len(self.undo_stack) > UNDO_LIMIT:
+                del self.undo_stack[0]
+            self.redo_stack.clear()
+            self._cur = g
+        self._cur.ops.append(op)
+
+    def undo(self):
+        self.close_group()
+        if not self.undo_stack:
+            return None
+        g = self.undo_stack.pop()
+        for op in reversed(g.ops):
+            kind, r, c, text = op
+            if kind == "i":
+                r2, c2 = self._end_pos(r, c, text)
+                self._delete(r, c, r2, c2)
+            else:
+                self._insert(r, c, text)
+        self.redo_stack.append(g)
+        return g.before
+
+    def redo(self):
+        self.close_group()
+        if not self.redo_stack:
+            return None
+        g = self.redo_stack.pop()
+        for kind, r, c, text in g.ops:
+            if kind == "i":
+                self._insert(r, c, text)
+            else:
+                r2, c2 = self._end_pos(r, c, text)
+                self._delete(r, c, r2, c2)
+        g.closed = True
+        self.undo_stack.append(g)
+        return g.after
+
+    # ---------------------------------------------------------- правки
+    @staticmethod
+    def _end_pos(r, c, text):
+        parts = text.split("\n")
+        if len(parts) == 1:
+            return r, c + len(text)
+        return r + len(parts) - 1, len(parts[-1])
+
+    def _insert(self, r, c, text):
+        line = self.lines[r]
+        parts = text.split("\n")
+        if len(parts) == 1:
+            self.lines[r] = line[:c] + text + line[c:]
+            return r, c + len(text)
+        head, tail = line[:c], line[c:]
+        new = [head + parts[0]] + parts[1:-1] + [parts[-1] + tail]
+        self.lines[r:r + 1] = new
+        return r + len(parts) - 1, len(parts[-1])
+
+    def _delete(self, r1, c1, r2, c2):
+        if r1 == r2:
+            line = self.lines[r1]
+            text = line[c1:c2]
+            self.lines[r1] = line[:c1] + line[c2:]
+            return text
+        text = self.get_text(r1, c1, r2, c2)
+        self.lines[r1:r2 + 1] = [self.lines[r1][:c1] + self.lines[r2][c2:]]
+        return text
+
+    def insert(self, r, c, text):
+        """Вставить текст; вернуть позицию после вставки."""
+        if not text:
+            return r, c
+        self._record(("i", r, c, text))
+        return self._insert(r, c, text)
+
+    def delete(self, r1, c1, r2, c2):
+        """Удалить диапазон; вернуть удалённый текст."""
+        if (r1, c1) > (r2, c2):
+            r1, c1, r2, c2 = r2, c2, r1, c1
+        if (r1, c1) == (r2, c2):
+            return ""
+        text = self._delete(r1, c1, r2, c2)
+        self._record(("d", r1, c1, text))
+        return text
+
+    def replace(self, r1, c1, r2, c2, text):
+        self.delete(r1, c1, r2, c2)
+        return self.insert(r1, c1, text)
+
+    def get_text(self, r1, c1, r2, c2):
+        if (r1, c1) > (r2, c2):
+            r1, c1, r2, c2 = r2, c2, r1, c1
+        if r1 == r2:
+            return self.lines[r1][c1:c2]
+        out = [self.lines[r1][c1:]]
+        out.extend(self.lines[r1 + 1:r2])
+        out.append(self.lines[r2][:c2])
+        return "\n".join(out)
+
+    def text(self):
+        return "\n".join(self.lines)
+
+    def set_text(self, text):
+        """Заменить всё содержимое (без истории отмены)."""
+        self.lines = text.split("\n") or [""]
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self._cur = None
+        self.saved_id = 0
+
+    # ---------------------------------------------------------- файлы
+    def load(self, path, codec=None):
+        with open(path, "rb") as f:
+            data = f.read()
+        text, codec = encodings.decode(data, codec)
+        crlf = text.count("\r\n")
+        lf = text.count("\n") - crlf
+        cr = text.count("\r") - crlf
+        if crlf and crlf >= lf and crlf >= cr:
+            self.eol = "\r\n"
+        elif cr > lf:
+            self.eol = "\r"
+        else:
+            self.eol = "\n"
+        if crlf or cr:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        self.path = path
+        self.encoding = codec
+        self.set_text(text)
+        self.readonly = not os.access(path, os.W_OK)
+        try:
+            self.mtime = os.stat(path).st_mtime
+        except OSError:
+            self.mtime = None
+
+    def encode(self, codec=None):
+        """Закодировать текст; бросает UnicodeEncodeError."""
+        return self.eol.join(self.lines).encode(codec or self.encoding)
+
+    def save(self, path=None, backup=False):
+        path = path or self.path
+        data = self.encode()
+        real = os.path.realpath(path)
+        directory = os.path.dirname(real) or "."
+        mode = None
+        if os.path.exists(real):
+            mode = os.stat(real).st_mode & 0o7777
+            if backup:
+                try:
+                    with open(real, "rb") as src, open(real + "~", "wb") as dst:
+                        dst.write(src.read())
+                except OSError:
+                    pass
+        fd, tmp = tempfile.mkstemp(prefix=".ded-", dir=directory)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            if mode is not None:
+                os.chmod(tmp, mode)
+            else:
+                umask = os.umask(0)
+                os.umask(umask)
+                os.chmod(tmp, 0o666 & ~umask)
+            os.replace(tmp, real)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        self.path = path
+        self.readonly = False
+        self.close_group()
+        self.saved_id = self.state_id
+        try:
+            self.mtime = os.stat(real).st_mtime
+        except OSError:
+            pass
