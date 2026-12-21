@@ -9,7 +9,7 @@ HELP_EN = """\
   Shift+F2    save as...                Shift+F7, Ctrl+L  find next
   F3, Ctrl+O  open file                 Alt+F7          find previous
   F4          frame drawing mode        F8, Ctrl+K      delete line
-  F5, Ctrl+G  go to line                F9              format paragraph
+  Ctrl+G      go to line                F9              format paragraph
   F10         menu                      Shift+F9        justify paragraph
   F12         other half of the screen  Ctrl+\\          split screen
 
@@ -78,6 +78,24 @@ HELP_EN = """\
   Alt+Z                   - word wrap on screen (the file is not changed)
   Ctrl+P                  - print;  File -> Export: HTML, RTF, DOCX, PDF
   Tools -> Find in all windows, Bookmark list, Key bindings (keys.json)
+
+## Handy extras
+  F5                      - insert date and time. A file that starts with .LOG
+                            gets the date and time appended each time it is opened
+  Shift+F5                - back to the last edit locations (press again to go further)
+  Alt+Ins                 - clipboard history: paste one of the last 20 copies
+  Alt+/ or Ctrl+Space     - complete a word from words in open windows (repeat for next)
+  Alt+=                   - calculator: "12*3+4 =" before the cursor gets the result;
+                            a selected expression is calculated; otherwise a prompt
+  Tools -> Add up numbers - sum, average, min, max of the numbers in a block
+                            (a column block puts the total under the column)
+  Ctrl+F3                 - hex view of the file (F5 offset, F7 text or hex search);
+                            binary files offer hex view when opened
+  View -> Ruler           - columns, tab stops and the right margin
+  AutoCorrect while typing (Format menu, plain text only): -- and " - " become a
+  dash, quotes become “curly” or «guillemets» (Russian, French), common typos are
+  fixed (teh -> the), a sentence starts with a capital letter. Ctrl+Z right after
+  a correction takes it back. Your own list: Format -> AutoCorrect dictionary.
   Open files are restored on the next start; unsaved text is autosaved
   every 20 seconds and offered back after a crash. If a file changes on
   disk, it is reloaded (or you are asked, if you have unsaved changes).
@@ -95,7 +113,7 @@ HELP_RU = """\
   Shift+F2    сохранить как...          Shift+F7, Ctrl+L  искать дальше
   F3, Ctrl+O  открыть файл              Alt+F7          искать назад
   F4          режим рисования рамок     F8, Ctrl+K      удалить строку
-  F5, Ctrl+G  перейти к строке          F9              форматировать абзац
+  Ctrl+G      перейти к строке          F9              форматировать абзац
   F10         меню                      Shift+F9        абзац по ширине
   F12         другая половина экрана    Ctrl+\\          разделить экран
 
@@ -164,6 +182,25 @@ HELP_RU = """\
   Alt+Z                   - перенос строк по ширине окна (файл не меняется)
   Ctrl+P                  - печать;  Файл -> Экспорт: HTML, RTF, DOCX, PDF
   Сервис -> Найти во всех окнах, Список закладок, Сочетания клавиш (keys.json)
+
+## Полезные мелочи
+  F5                      - вставить дату и время. В файл, который начинается
+                            с .LOG, дата и время дописываются при каждом открытии
+  Shift+F5                - назад к местам последних правок (ещё раз - дальше)
+  Alt+Ins                 - журнал буфера обмена: вставить одну из 20 последних копий
+  Alt+/ или Ctrl+Пробел   - дополнить слово словами из открытых окон (повтор - следующее)
+  Alt+=                   - калькулятор: "12*3+4 =" перед курсором получает ответ;
+                            выделенное выражение вычисляется; иначе - окно ввода
+  Сервис -> Сложить числа - сумма, среднее, мин. и макс. чисел в блоке
+                            (у колонного блока итог встаёт под колонкой)
+  Ctrl+F3                 - шестнадцатеричный просмотр файла (F5 смещение, F7 поиск);
+                            двоичные файлы при открытии предлагается смотреть так
+  Вид -> Линейка          - колонки, позиции табуляции и правая граница
+  Автозамена при вводе (меню Формат, только для обычного текста): -- и " - "
+  становятся тире, кавычки - «ёлочками» (или “лапками” в английском тексте),
+  частые опечатки исправляются (сдесь -> здесь), предложение начинается с
+  заглавной. Ctrl+Z сразу после замены отменяет её. Свой список: Формат ->
+  Словарь автозамены.
   Открытые файлы возвращаются при следующем запуске; несохранённый текст
   автосохраняется каждые 20 секунд и предлагается после сбоя. Если файл
   изменили снаружи, он перечитывается (или задаётся вопрос, если есть правки).
@@ -181,7 +218,7 @@ HELP_FR = """\
   Maj+F2      enregistrer sous...       Maj+F7, Ctrl+L  occurrence suivante
   F3, Ctrl+O  ouvrir un fichier         Alt+F7          occurrence précédente
   F4          dessin de cadres          F8, Ctrl+K      supprimer la ligne
-  F5, Ctrl+G  aller à la ligne          F9              formater le paragraphe
+  Ctrl+G      aller à la ligne          F9              formater le paragraphe
   F10         menu                      Maj+F9          justifier le paragraphe
   F12         autre moitié de l'écran   Ctrl+\\          diviser l'écran
 
@@ -249,6 +286,23 @@ HELP_FR = """\
   Alt+Z                   - retour à la ligne à l'écran (le fichier ne change pas)
   Ctrl+P                  - imprimer ;  Fichier -> Exporter : HTML, RTF, DOCX, PDF
   Outils -> Rechercher dans toutes les fenêtres, Signets, Raccourcis (keys.json)
+
+## Petits plus
+  F5                      - insérer la date et l'heure. Un fichier qui commence
+                            par .LOG reçoit la date et l'heure à chaque ouverture
+  Maj+F5                  - revenir aux dernières modifications (encore = plus loin)
+  Alt+Inser               - historique du presse-papiers (20 dernières copies)
+  Alt+/ ou Ctrl+Espace    - compléter un mot avec les mots des fenêtres ouvertes
+  Alt+=                   - calculatrice : "12*3+4 =" avant le curseur reçoit le
+                            résultat ; une expression sélectionnée est calculée
+  Outils -> Additionner   - somme, moyenne, min, max des nombres du bloc
+  Ctrl+F3                 - vue hexadécimale (F5 position, F7 recherche) ; les
+                            fichiers binaires la proposent à l'ouverture
+  Affichage -> Règle      - colonnes, tabulations et marge droite
+  Correction automatique (menu Format, texte brut seulement) : -- devient un
+  tiret, les guillemets deviennent « » ou “ ”, les fautes courantes sont
+  corrigées, la phrase commence par une majuscule. Ctrl+Z juste après annule
+  la correction. Votre liste : Format -> Liste de corrections.
   Les fichiers ouverts sont restaurés au démarrage suivant ; le texte non
   enregistré est sauvegardé toutes les 20 secondes et proposé après un plantage.
   Si un fichier change sur le disque, il est rechargé (ou une question est posée).

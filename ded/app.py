@@ -11,13 +11,15 @@ import time
 import hashlib
 import json
 
-from . import __version__, boxdraw, clipboard, config, encodings, export, syntax, sysinfo
+from . import __version__, boxdraw, calc, clipboard, config, encodings, export, syntax, sysinfo
+from .autocorrect import AutoCorrect, load_user_table, user_file as autocorrect_file
+from .hexview import HexView, Source, is_binary
 from .buffer import Buffer
 from .document import Document, Settings
 from .helptext import help_text
 from .i18n import _, N_, LANGUAGES, set_language, get_language
 from .keys import KeyReader
-from .textutil import cells_from, col_to_x, x_to_col, display_width, wrap_points
+from .textutil import cells_from, col_to_x, x_to_col, display_width, wrap_points, is_word
 from .syntax import highlight
 from .spell import Speller
 from .themes import Palette, THEMES, THEME_ORDER
@@ -105,6 +107,13 @@ class App:
         self._rec_mark = 0
         self.last_autosave = time.monotonic()
         self.find_results = []
+        self.ring = []              # кольцо буфера обмена: [(текст, колонный)]
+        self.last_cmd = None
+        self.prev_cmd = None
+        self._comp = None           # состояние автодополнения
+        self._back_i = None         # позиция в списке мест правок (Shift+F5)
+        self.ruler_y = None
+        self.autocorrect = AutoCorrect(self.cfg["language"], load_user_table())
         self.menus = self._build_menus()
 
     # ================================================================ запуск
@@ -280,7 +289,7 @@ class App:
         self._add_doc(d)
         return d
 
-    def open_path(self, path, codec=None, quiet=False):
+    def open_path(self, path, codec=None, quiet=False, log=True):
         path = os.path.abspath(os.path.expanduser(path))
         for d in self.docs:
             if d.buf.path and os.path.abspath(d.buf.path) == path:
@@ -291,6 +300,17 @@ class App:
             if os.path.isdir(path):
                 p = self.ui.file_dialog(_("Open file"), path)
                 return self.open_path(p) if p else None
+            if log and codec is None and is_binary(path):
+                if not self.docs:
+                    self.new_doc()          # диалогу нужен фон
+                r = self.ui.confirm(_("Open"), _("\"%s\" looks like a binary file.") % os.path.basename(path),
+                                    ((_("&Hex view"), "hex"), (_("As &text"), "text"),
+                                     (_("&Cancel"), None)), cancel=None)
+                if r is None:
+                    return None
+                if r == "hex":
+                    self.hex_view_file(path)
+                    return None
             try:
                 buf.load(path, codec)
             except (OSError, LookupError) as e:
@@ -314,7 +334,17 @@ class App:
         self.state.touch(path)
         self.message(msg)
         self._offer_autosave(d)
+        if log and buf.lines and buf.lines[0].rstrip() == ".LOG" and buf.mtime is not None:
+            self._log_stamp(d)
         return d
+
+    def _log_stamp(self, d):
+        """Как в Блокноте: файл, начинающийся с .LOG, получает в конце дату и время."""
+        d.clear_sel()
+        last = len(d.lines) - 1
+        d.set_cursor(last, len(d.lines[last]))
+        d.insert_text(("\n" if d.lines[last] else "") + self._now() + "\n", "paste")
+        d.buf.close_group()
 
     def close_doc(self, doc=None):
         doc = doc or self.doc
@@ -383,6 +413,9 @@ class App:
             self._reload_keys()
         elif os.path.abspath(target) == os.path.abspath(config.config_path()):
             self._reload_config()
+        elif os.path.abspath(target) == os.path.abspath(autocorrect_file()):
+            self.autocorrect = AutoCorrect(self.cfg["language"], load_user_table())
+            self.message(_("AutoCorrect list applied"))
         return True
 
     def save_as(self, doc=None):
@@ -414,6 +447,10 @@ class App:
         bottom = H - 1 - (1 if self.cfg["fkey_bar"] else 0)
         self.status_y = bottom
         self.fkey_y = H - 1 if self.cfg["fkey_bar"] else None
+        self.ruler_y = None
+        if self.cfg["ruler"] and bottom - y > 2:
+            self.ruler_y = y
+            y += 1
         total = max(1, bottom - y)
         if self.split and len(self.panes) == 2:
             h0 = max(1, (total - 1) // 2)
@@ -444,6 +481,8 @@ class App:
                 cur = c
         if self.divider_y is not None:
             self.draw_divider(W)
+        if self.ruler_y is not None:
+            self.draw_ruler(W)
         self.draw_status(W)
         if self.fkey_y is not None:
             self.draw_fkeys(W)
@@ -505,6 +544,38 @@ class App:
             x += 1
             if x >= W:
                 break
+
+    def draw_ruler(self, W):
+        """Линейка: колонки, позиции табуляции (▼), правое поле (◄), колонка курсора."""
+        p = self.pal
+        pane = self.pane
+        d = pane.doc
+        y = self.ruler_y
+        tw = self.settings.tab_width
+        self.ui.fill(y, 0, W, p["tabs"])
+        if pane.text_x >= 4:
+            self.ui.put(y, 0, str(d.vx() + 1).rjust(pane.text_x - 1), p["tab_mod"], pane.text_x - 1)
+        left = 0 if self.cfg["word_wrap"] else pane.left
+        margin = self.settings.right_margin
+        out = []
+        for i in range(pane.text_w):
+            col = left + i
+            pos = col + 1
+            if col == margin:
+                ch = "◄"
+            elif pos % 10 == 0:
+                ch = str(pos // 10 % 10)
+            elif col and col % tw == 0:
+                ch = "▼"
+            elif pos % 5 == 0:
+                ch = ":"
+            else:
+                ch = "."
+            out.append(ch)
+        self.ui.put(y, pane.text_x, "".join(out), p["tabs"], pane.text_w)
+        cx = d.vx() - left
+        if 0 <= cx < pane.text_w:
+            self.ui.put(y, pane.text_x + cx, out[cx], p["status_acc"])
 
     def draw_divider(self, W):
         p = self.pal
@@ -782,7 +853,7 @@ class App:
             x += self.ui.put(y, x, t, a)
 
     FKEYS = [("1", N_("Help"), "help"), ("2", N_("Save"), "save"), ("3", N_("Open"), "open"),
-             ("4", N_("Box"), "draw_mode"), ("5", N_("Goto"), "goto"), ("6", N_("Window"), "next_doc"),
+             ("4", N_("Box"), "draw_mode"), ("5", N_("Date"), "insert_datetime"), ("6", N_("Window"), "next_doc"),
              ("7", N_("Search"), "find"), ("8", N_("DelLn"), "delete_line"), ("9", N_("Para"), "format_para"),
              ("10", N_("Menu"), "menu")]
 
@@ -822,6 +893,7 @@ class App:
                 self._dispatch(k)
 
     def _dispatch(self, k):
+        self.prev_cmd, self.last_cmd = self.last_cmd, None
         if self.msg and time.monotonic() - self.msg_time > 0.3:
             self.msg = None
         try:
@@ -872,6 +944,11 @@ class App:
                 d.overwrite, ov = True, d.overwrite
                 d.type_char(k)
                 d.overwrite = ov
+                return
+            if self._autocorrect_on(d):
+                ch = self.autocorrect.capitalize(d, k)
+                d.type_char(ch)
+                self.autocorrect.after_type(d, ch)
                 return
             d.type_char(k)
             return
@@ -1125,17 +1202,20 @@ class App:
             (_("&Edit"), [
                 (_("&Undo"), "C-z", "undo"), (_("&Redo"), "C-y", "redo"), None,
                 (_("Cu&t"), "C-x", "cut"), (_("&Copy"), "C-c", "copy"),
-                (_("&Paste"), "C-v", "paste"), (_("Select &all"), "C-a", "select_all"), None,
+                (_("&Paste"), "C-v", "paste"), (_("Paste from &history..."), "M-Ins", "paste_ring"),
+                (_("Select &all"), "C-a", "select_all"), None,
                 (_("&Delete line"), "F8", "delete_line"), (_("Dup&licate line"), "C-d", "duplicate"),
                 (_("Mo&ve line up"), "M-Up", "line_up"), (_("Move line do&wn"), "M-Down", "line_down"),
                 (_("Delete to &end of line"), "C-e", "delete_eol"), None,
+                (_("Word completio&n"), "M-/", "complete_word"),
+                (_("&Insert date and time"), "F5", "insert_datetime"), None,
                 (_("&Symbol table..."), "C-t", "symbols"),
                 (_("&Overwrite mode"), "Ins", "toggle_overwrite"),
             ]),
             (_("&Search"), [
                 (_("&Find..."), "F7", "find"), (_("Find &next"), "S-F7", "find_next"),
                 (_("Find &previous"), "M-F7", "find_prev"), (_("&Replace..."), "C-r", "replace"), None,
-                (_("&Go to line..."), "F5", "goto"), (_("Matching &bracket"), "C-]", "match_bracket"),
+                (_("&Go to line..."), "C-g", "goto"), (_("Back to last &edit"), "S-F5", "go_back"), (_("Matching &bracket"), "C-]", "match_bracket"),
             ]),
             (_("&Block"), [
                 (_("Select &word"), "", "select_word"), (_("Select &line"), "", "select_line"),
@@ -1159,13 +1239,16 @@ class App:
                 (_("Auto &wrap while typing"), "", "toggle_wrap"),
                 (_("Auto &indent"), "", "toggle_indent"),
                 (_("&Tab width..."), "", "set_tab"),
-                (_("&Spaces instead of Tab"), "", "toggle_expand"),
+                (_("&Spaces instead of Tab"), "", "toggle_expand"), None,
+                (_("Aut&oCorrect while typing"), "", "toggle_autocorrect"),
+                (_("AutoCorrect &dictionary..."), "", "autocorrect_list"),
             ]),
             (_("&View"), [
                 (_("Line &numbers"), "", "toggle_numbers"),
                 (_("Highlight &current line"), "", "toggle_curline"),
                 (_("Show &whitespace"), "", "toggle_ws"),
                 (_("Right margin &guide"), "", "toggle_margin"),
+                (_("R&uler"), "", "toggle_ruler"),
                 (_("&Function key bar"), "", "toggle_fkeys"), None,
                 (_("&Draw frames"), "F4", "draw_mode"), None,
                 (_("Color &theme..."), "", "theme"), (_("&Mouse"), "", "toggle_mouse"),
@@ -1197,6 +1280,10 @@ class App:
                 (_("Pre&vious bookmark"), "M-PgUp", "prev_bookmark"),
                 (_("Bookmark l&ist..."), "", "bookmark_list"),
                 (_("Clear book&marks"), "", "clear_bookmarks"), None,
+                (_("&Add up numbers in block"), "", "sum_block"),
+                (_("&Calculator..."), "M-=", "calc"),
+                (_("&Hex view"), "C-F3", "hex_view"),
+                (_("Hex view of &other file..."), "", "hex_open"), None,
                 (_("&Key bindings..."), "", "keybindings"),
                 (_("Settings fil&e..."), "", "settings_file"),
             ]),
@@ -1230,6 +1317,7 @@ class App:
             "toggle_word_wrap": c["word_wrap"], "toggle_syntax": c["syntax"],
             "toggle_spell": c["spell_check"], "toggle_session": c["restore_session"],
             "toggle_autosave": c["autosave"], "macro_record": self.recording is not None,
+            "toggle_ruler": c["ruler"], "toggle_autocorrect": c["autocorrect"],
         }.get(cmd)
 
     def run_menu(self, mi, item=None):
@@ -1355,6 +1443,7 @@ class App:
         if fn is None:
             self.message(_("Unknown command: %s") % cmd, error=True)
             return
+        self.last_cmd = cmd
         return fn()
 
     # --- файл
@@ -1526,24 +1615,56 @@ class App:
             text, col = d.line() + "\n", False
         else:
             text, col = d.sel_text()
-        self.clip = (text, col)
-        clipboard.copy(text)
+        self._set_clip(text, col)
         self.message(_("Copied: %d chars") % len(text))
 
     def cmd_cut(self):
         d = self.doc
         if not d.has_sel():
             text = d.line() + "\n"
-            self.clip = (text, False)
-            clipboard.copy(text)
+            self._set_clip(text, False)
             d.delete_line()
             return
         text, col = d.sel_text()
-        self.clip = (text, col)
-        clipboard.copy(text)
+        self._set_clip(text, col)
         d._begin("edit")
         d.delete_sel()
         d._end()
+
+    def _set_clip(self, text, col):
+        self.clip = (text, col)
+        clipboard.copy(text)
+        self._push_ring(text, col)
+
+    def _push_ring(self, text, col):
+        if not text:
+            return
+        self.ring = [e for e in self.ring if e != (text, col)]
+        self.ring.insert(0, (text, col))
+        del self.ring[RING_SIZE:]
+
+    def cmd_paste_ring(self):
+        sys_text = clipboard.paste()
+        if sys_text and sys_text != self.clip[0]:
+            self._push_ring(sys_text, False)
+        if not self.ring:
+            self.message(_("Clipboard is empty"))
+            return
+        items = []
+        for i, (text, col) in enumerate(self.ring):
+            one = text.replace("\t", " ").replace("\n", "¶")
+            if len(one) > 70:
+                one = one[:67] + "..."
+            tag = _("[block] ") if col else ""
+            items.append(tag + one)
+        i = self.ui.choose(_("Clipboard history"), items, 0, hint=_("Enter - paste"), filterable=True)
+        if i is None:
+            return
+        text, col = self.ring[i]
+        self.clip = (text, col)
+        clipboard.copy(text)
+        self._push_ring(text, col)
+        self.cmd_paste()
 
     def cmd_paste(self):
         text, col = self.clip
@@ -1969,6 +2090,7 @@ class App:
         if i is not None:
             self.cfg["language"] = codes[i]
             set_language(codes[i])
+            self.autocorrect.ui_lang = codes[i]
             self.menus = self._build_menus()
             self._save_cfg()
 
@@ -2154,7 +2276,7 @@ class App:
         sess = self.state.session or {}
         files = [f for f in sess.get("files", []) if isinstance(f, str) and os.path.isfile(f)]
         for f in files:
-            self.open_path(f, quiet=True)
+            self.open_path(f, quiet=True, log=False)
         if files:
             act = sess.get("active", 0)
             if isinstance(act, int) and 0 <= act < len(self.docs):
@@ -2379,6 +2501,7 @@ class App:
         for k in ("tab_width", "expand_tabs", "auto_indent", "right_margin", "auto_wrap"):
             setattr(self.settings, k, self.cfg[k])
         set_language(self.cfg["language"])
+        self.autocorrect.ui_lang = self.cfg["language"]
         self.menus = self._build_menus()
         self.pal.apply(self.cfg["theme"])
         self._setup_mouse()
@@ -2581,6 +2704,255 @@ class App:
         self.message(_("Sent to printer"))
 
 
+    # ================================================================ 0.4: забытые удобства
+    def _autocorrect_on(self, d):
+        return (self.cfg["autocorrect"] and d.lang is None and not self.draw_mode
+                and not d.colsel)
+
+    def cmd_toggle_autocorrect(self):
+        self._toggle_cfg("autocorrect")
+        self.message(_("AutoCorrect: %s") % (_("on") if self.cfg["autocorrect"] else _("off")))
+
+    def cmd_autocorrect_list(self):
+        path = autocorrect_file()
+        if not os.path.exists(path):
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("# AutoCorrect: one replacement per line, \"wrong=right\".\n"
+                            "# Save this file (F2) to apply.\n"
+                            "# Автозамена: по одной на строку, \"ошибка=исправление\".\n"
+                            "teh=the\nсдесь=здесь\n")
+            except OSError as e:
+                self.ui.message(_("Error"), str(e), error=True)
+                return
+        self.open_path(path)
+        self.message(_("Add \"wrong=right\" lines and save (F2) to apply"))
+
+    def _now(self):
+        fmt = self.cfg.get("date_format") or "%H:%M %d.%m.%Y"
+        try:
+            return time.strftime(fmt)
+        except ValueError:
+            return time.strftime("%H:%M %d.%m.%Y")
+
+    def cmd_insert_datetime(self):
+        self.doc.insert_text(self._now(), "paste")
+        self.doc.buf.close_group()
+
+    def cmd_go_back(self):
+        """Shift+F5 как в Word: по кругу к местам последних правок."""
+        d = self.doc
+        spots = [s for s in d.buf.spots if s[0] < len(d.lines)]
+        if not spots:
+            self.message(_("No edits yet"))
+            return
+        if self.prev_cmd == "go_back" and self._back_i is not None:
+            i = self._back_i - 1
+        else:
+            i = len(spots) - 1
+            if spots[i][0] == d.r and len(spots) > 1:
+                i -= 1
+        if i < 0:
+            i = len(spots) - 1
+        i = min(i, len(spots) - 1)
+        self._back_i = i
+        d.clear_sel()
+        d.set_cursor(*spots[i])
+        self.message(_("Edit location %d of %d") % (len(spots) - i, len(spots)))
+
+    def cmd_sum_block(self):
+        d = self.doc
+        text = d.sel_text()[0] if d.has_sel() else d.line()
+        nums = calc.numbers(text)
+        if not nums:
+            self.message(_("No numbers in the block"), error=True)
+            return
+        comma = "," in text and "." not in text
+        total = sum(nums)
+        avg = total / len(nums)
+        q = max((-n.as_tuple().exponent for n in nums if n.as_tuple().exponent < 0), default=0)
+        avg = round(avg, max(q, 2))
+        res = calc.dec_fmt(total, comma)
+        info = (_("Numbers: %d") % len(nums) + "\n" + _("Sum: %s") % res + "\n"
+                + _("Average: %s") % calc.dec_fmt(avg, comma) + "\n"
+                + _("Min: %s   Max: %s") % (calc.dec_fmt(min(nums), comma), calc.dec_fmt(max(nums), comma)))
+        self._offer_result(_("Sum of numbers"), info, res)
+
+    def _offer_result(self, title, info, res, sep=" "):
+        r = self.ui.confirm(title, info, ((_("&Insert"), "ins"), (_("&Copy"), "copy"),
+                                          (_("Clo&se"), None)), cancel=None)
+        if r == "ins":
+            d = self.doc
+            if d.has_sel() and d.colsel:
+                # итог колонки - новой строкой под блоком, с той же колонки
+                r1, r2, x1, _x2 = d.col_rect()
+                d.clear_sel()
+                d.set_cursor(r2, len(d.lines[r2]))
+                d.insert_text("\n" + " " * x1 + res, "paste")
+            elif d.has_sel():
+                _a, b = d.sel_range()
+                d.clear_sel()
+                d.set_cursor(*b)
+                d.insert_text(sep + res, "paste")
+            else:
+                d.insert_text(res, "paste")
+            d.buf.close_group()
+        elif r == "copy":
+            self._set_clip(res, False)
+            self.message(_("Copied: %s") % res)
+
+    def cmd_calc(self):
+        """Калькулятор: выделенное выражение, «выражение =» перед курсором или ввод."""
+        d = self.doc
+        if d.has_sel() and not d.colsel:
+            expr = d.sel_text()[0]
+            try:
+                v, comma = calc.evaluate(expr)
+                res = calc.fmt(v, comma)
+            except calc.CalcError:
+                self.message(_("Cannot calculate: %s") % expr.strip()[:40], error=True)
+                return
+            self._offer_result(_("Calculator"), "%s = %s" % (" ".join(expr.split()), res), res, " = ")
+            return
+        before = d.line()[:d.c]
+        if before.rstrip().endswith("="):
+            found = calc.eval_tail(before)
+            if found:
+                _e, v, comma = found
+                try:
+                    res = calc.fmt(v, comma)
+                except calc.CalcError:
+                    res = None
+                if res is not None:
+                    d.insert_text(("" if before.endswith(" ") else " ") + res, "paste")
+                    d.buf.close_group()
+                    return
+        found = calc.eval_tail(before)
+        expr = found[0] if found else ""
+        while True:
+            expr = self.ui.prompt(_("Calculator"), _("&Expression (+ - * / ^ %, sqrt, sin, pi...):"),
+                                  expr, history=self.state.get_history("calc"))
+            if not expr:
+                return
+            self.state.add_history("calc", expr)
+            try:
+                v, comma = calc.evaluate(expr)
+                res = calc.fmt(v, comma)
+                break
+            except calc.CalcError:
+                self.ui.message(_("Calculator"), _("Cannot calculate: %s") % expr, error=True)
+        self._offer_result(_("Calculator"), "%s = %s" % (expr.strip(), res), res)
+
+    def cmd_complete_word(self):
+        """Дополнить слово словами из открытых документов (как Ctrl+N в Vim, Alt+/ в Emacs)."""
+        d = self.doc
+        comp = self._comp
+        if (self.prev_cmd == "complete_word" and comp and comp["doc"] is d
+                and d.cursor == comp["end"]):
+            r, c0 = comp["start"]
+            cands = comp["cands"]
+            comp["i"] = (comp["i"] + 1) % (len(cands) + 1)
+            word = cands[comp["i"]] if comp["i"] < len(cands) else comp["prefix"]
+            d._begin("complete")
+            d.buf.replace(r, c0, d.r, d.c, word)
+            d.set_cursor(r, c0 + len(word))
+            d._end()
+            comp["end"] = d.cursor
+            if comp["i"] < len(cands):
+                self.message(_("Completion %d of %d") % (comp["i"] + 1, len(cands)))
+            else:
+                self.message(_("Back to the original"))
+            return
+        if d.has_sel():
+            d.clear_sel()
+        line = d.line()
+        s = d.c
+        while s > 0 and is_word(line[s - 1]):
+            s -= 1
+        prefix = line[s:d.c]
+        if not prefix:
+            self.message(_("Type the beginning of a word first"))
+            return
+        cands = self._completions(d, prefix)
+        if not cands:
+            self.message(_("No completions for \"%s\"") % prefix)
+            self._comp = None
+            return
+        self._comp = {"doc": d, "start": (d.r, s), "prefix": prefix, "cands": cands, "i": -1,
+                      "end": d.cursor}
+        self.last_cmd = "complete_word"
+        self.prev_cmd = "complete_word"
+        self.cmd_complete_word()
+
+    def _completions(self, d, prefix):
+        import re
+        rx = re.compile(r"(?<!\w)" + re.escape(prefix) + r"\w+")
+        seen = set()
+        out = []
+
+        def scan(lines):
+            for line in lines:
+                if prefix not in line:
+                    continue
+                for m in rx.finditer(line):
+                    w = m.group(0)
+                    if w not in seen:
+                        seen.add(w)
+                        out.append(w)
+                        if len(out) >= 200:
+                            return True
+            return False
+
+        r = d.r
+        here = d.lines[r]
+        left = [m.group(0) for m in rx.finditer(here[:d.c - len(prefix)])][::-1]
+        right = [m.group(0) for m in rx.finditer(here[d.c:])]
+        for w in left:
+            if w not in seen:
+                seen.add(w)
+                out.append(w)
+        # ближайшие строки сначала: вверх, затем вниз, затем другие окна
+        if scan(d.lines[r - 1::-1] if r else []):
+            return out
+        for w in right:
+            if w not in seen:
+                seen.add(w)
+                out.append(w)
+        if scan(d.lines[r + 1:]):
+            return out
+        for other in self.docs:
+            if other is not d and scan(other.lines):
+                break
+        return out
+
+    def hex_view_file(self, path):
+        try:
+            src = Source(path=path)
+        except OSError as e:
+            self.ui.message(_("Error"), _("Cannot open file:\n%s\n%s") % (path, e), error=True)
+            return
+        HexView(self.ui, os.path.basename(path), src).run()
+
+    def cmd_hex_view(self):
+        d = self.doc
+        b = d.buf
+        if b.path and os.path.isfile(b.path) and not b.modified:
+            return self.hex_view_file(b.path)
+        try:
+            data = b.encode()
+        except UnicodeEncodeError:
+            data = b.encode("utf-8")
+        HexView(self.ui, b.name, Source(data=data)).run()
+
+    def cmd_hex_open(self):
+        p = self.ui.file_dialog(_("Hex view"), os.path.dirname(self.doc.buf.path or "") or None)
+        if p:
+            self.hex_view_file(p)
+
+    def cmd_toggle_ruler(self):
+        self._toggle_cfg("ruler")
+
     def cmd_about(self):
         rows = sysinfo.collect(self.scr)
         w = max(display_width(_(k)) for k, _v in rows) + 2
@@ -2594,14 +2966,19 @@ class App:
         self.run_menu(0)
 
     def cmd_newline(self):
-        self.doc.newline()
+        d = self.doc
+        if self._autocorrect_on(d) and not d.has_sel():
+            self.autocorrect.fix_word(d, d.c)
+        d.newline()
 
+
+RING_SIZE = 20
 
 MENU_ALT = ["f", "e", "s", "b", "o", "v", "w", "t", "h"]
 
 BIND = {
     "F1": "help", "F2": "save", "C-s": "save", "S-F2": "save_as", "F3": "open", "C-o": "open",
-    "F4": "draw_mode", "F5": "goto", "C-g": "goto", "F6": "next_doc", "S-F6": "prev_doc",
+    "F4": "draw_mode", "F5": "insert_datetime", "S-F5": "go_back", "C-g": "goto", "F6": "next_doc", "S-F6": "prev_doc",
     "F7": "find", "C-f": "find", "S-F7": "find_next", "C-l": "find_next", "M-F7": "find_prev",
     "C-r": "replace", "F8": "delete_line", "C-k": "delete_line", "F9": "format_para",
     "S-F9": "format_para_justify", "F10": "menu", "M-x": "quit", "C-q": "quit",
@@ -2618,6 +2995,8 @@ BIND = {
     "M-Backspace": "delete_word_left", "C-Backspace": "delete_word_left", "C-h": "delete_word_left",
     "Backspace": "backspace", "Del": "delete", "Tab": "tab", "S-Tab": "unindent",
     "Enter": "newline", "C-e": "delete_eol",
+    "M-Ins": "paste_ring", "C-S-v": "paste_ring", "M-/": "complete_word", "C-Space": "complete_word",
+    "M-=": "calc", "C-F3": "hex_view",
 }
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}

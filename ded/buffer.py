@@ -39,6 +39,8 @@ class Buffer:
         self.saved_id = 0
         self.mtime = None
         self.marks = set()      # закладки (номера строк)
+        self.spots = []         # места последних правок [строка, колонка] (Shift+F5)
+        self.edits = 0          # счётчик правок
 
     # ---------------------------------------------------------- состояние
     @property
@@ -90,6 +92,7 @@ class Buffer:
             self.redo_stack.clear()
             self._cur = g
         self._cur.ops.append(op)
+        self.edits += 1
 
     def undo(self):
         self.close_group()
@@ -138,6 +141,11 @@ class Buffer:
         if self.marks:
             k = len(parts) - 1
             self.marks = {m + k if (m > r or (m == r and c == 0 and line)) else m for m in self.marks}
+        if self.spots:
+            k = len(parts) - 1
+            for sp in self.spots:
+                if sp[0] > r or (sp[0] == r and sp[1] >= c):
+                    sp[0] += k
         head, tail = line[:c], line[c:]
         new = [head + parts[0]] + parts[1:-1] + [parts[-1] + tail]
         self.lines[r:r + 1] = new
@@ -154,6 +162,13 @@ class Buffer:
         if self.marks:
             k = r2 - r1
             self.marks = {m - k if m > r2 else (r1 if m > r1 else m) for m in self.marks}
+        if self.spots:
+            k = r2 - r1
+            for sp in self.spots:
+                if sp[0] > r2:
+                    sp[0] -= k
+                elif sp[0] > r1:
+                    sp[0], sp[1] = r1, c1
         return text
 
     def insert(self, r, c, text):
@@ -194,6 +209,7 @@ class Buffer:
         """Заменить всё содержимое (без истории отмены)."""
         self.lines = text.split("\n") or [""]
         self.marks = set()
+        self.spots = []
         self.undo_stack.clear()
         self.redo_stack.clear()
         self._cur = None

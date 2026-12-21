@@ -24,6 +24,7 @@ class Settings:
 
 BRACKETS = {"(": ")", "[": "]", "{": "}", "<": ">", "«": "»"}
 CLOSERS = {v: k for k, v in BRACKETS.items()}
+SPOTS_LIMIT = 20
 
 
 class Document:
@@ -68,6 +69,7 @@ class Document:
         if self.anchor is not None and not self.has_sel():
             self.clear_sel()
         self.buf.begin(kind, self.cursor)
+        self._edits0 = self.buf.edits
 
     def _end(self):
         n = len(self.lines)
@@ -78,6 +80,18 @@ class Document:
             ar = max(0, min(ar, n - 1))
             self.anchor = (ar, max(0, min(ac, len(self.lines[ar]))))
         self.buf.end(self.cursor)
+        if self.buf.edits != getattr(self, "_edits0", self.buf.edits):
+            self.remember_spot()
+
+    def remember_spot(self):
+        """Запомнить место правки; соседние строки сливаются в одно место."""
+        spots = self.buf.spots
+        if spots and abs(spots[-1][0] - self.r) <= 1:
+            spots[-1][:] = [self.r, self.c]
+        else:
+            spots[:] = [s for s in spots if abs(s[0] - self.r) > 1]
+            spots.append([self.r, self.c])
+            del spots[:-SPOTS_LIMIT]
 
     # ================================================================ выделение
     def has_sel(self):

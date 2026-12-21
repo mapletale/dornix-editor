@@ -1,0 +1,131 @@
+"""Калькулятор выражений и сумма чисел в блоке. Без eval: разбор через ast."""
+
+import ast
+import math
+import operator
+import re
+from decimal import Decimal, InvalidOperation
+
+_BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+        ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod, ast.Pow: operator.pow}
+_UN = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_FUNCS = {"sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
+          "asin": math.asin, "acos": math.acos, "atan": math.atan,
+          "ln": math.log, "log": math.log10, "log2": math.log2, "exp": math.exp,
+          "abs": abs, "round": round, "floor": math.floor, "ceil": math.ceil,
+          "min": min, "max": max, "deg": math.degrees, "rad": math.radians}
+_CONST = {"pi": math.pi, "e": math.e, "π": math.pi}
+
+
+class CalcError(ValueError):
+    pass
+
+
+def normalize(expr):
+    """Привести «человеческую» запись к синтаксису Python. Вернуть (текст, запятая_дробная)."""
+    s = expr.strip().rstrip("=").strip()
+    s = (s.replace("×", "*").replace("·", "*").replace("÷", "/").replace("−", "-")
+          .replace("–", "-").replace("^", "**").replace("\u00a0", " ").replace("\u202f", " "))
+    s = re.sub(r"(?<=\d) (?=\d{3}\b)", "", s)          # 1 000 000
+    comma = False
+    if "." not in s and re.search(r"\d,\d", s) and not re.search(r"[a-z]\(", s):
+        s = re.sub(r"(?<=\d),(?=\d)", ".", s)
+        comma = True
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", s)  # 15% -> 0.15
+    return s, comma
+
+
+def _ev(node):
+    if isinstance(node, ast.Expression):
+        return _ev(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
+            and not isinstance(node.value, bool):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
+        a, b = _ev(node.left), _ev(node.right)
+        if isinstance(node.op, ast.Pow) and abs(b) > 10000:
+            raise CalcError("too big")
+        return _BIN[type(node.op)](a, b)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UN:
+        return _UN[type(node.op)](_ev(node.operand))
+    if isinstance(node, ast.Name) and node.id.lower() in _CONST:
+        return _CONST[node.id.lower()]
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id.lower() in _FUNCS and not node.keywords):
+        return _FUNCS[node.func.id.lower()](*[_ev(a) for a in node.args])
+    raise CalcError("bad expression")
+
+
+def evaluate(expr):
+    """Вычислить выражение; вернуть (число, запятая_дробная). Бросает CalcError."""
+    s, comma = normalize(expr)
+    if not s or len(s) > 500:
+        raise CalcError("empty")
+    try:
+        tree = ast.parse(s, mode="eval")
+        v = _ev(tree)
+    except CalcError:
+        raise
+    except (SyntaxError, TypeError, ValueError, ZeroDivisionError, OverflowError) as e:
+        raise CalcError(str(e))
+    if isinstance(v, complex):
+        raise CalcError("complex")
+    return v, comma
+
+
+def fmt(v, comma=False):
+    if isinstance(v, float):
+        if math.isnan(v) or math.isinf(v):
+            raise CalcError("not a number")
+        if v == int(v) and abs(v) < 1e15:
+            v = int(v)
+        else:
+            out = format(v, ".12g")
+            return out.replace(".", ",") if comma else out
+    return str(v)
+
+
+def eval_tail(text):
+    """Самое длинное вычислимое выражение в конце строки (перед «=»).
+
+    «Итого: 12*3 + 4 =» -> ("12*3 + 4", 40, запятая). None, если не нашлось.
+    """
+    t = text.rstrip()
+    if t.endswith("="):
+        t = t[:-1]
+    for i in range(len(t)):
+        if i and (t[i - 1].isalnum() or t[i - 1] in "._"):
+            continue
+        part = t[i:].strip()
+        if not part or not (part[0].isdigit() or part[0] in "(-+.π" or part[:2].isalpha()):
+            continue
+        if not re.search(r"\d|pi|π", part):
+            continue
+        try:
+            v, comma = evaluate(part)
+            return part, v, comma
+        except CalcError:
+            continue
+    return None
+
+
+_NUM_RE = re.compile(r"(?<![\w.,])[-−]?\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?(?![\w])")
+
+
+def numbers(text):
+    """Все числа в тексте как Decimal (понимает «1 234,56» и «-7.5»)."""
+    out = []
+    for m in _NUM_RE.finditer(text):
+        s = m.group(0).replace("−", "-")
+        s = re.sub(r"[ \u00a0\u202f]", "", s).replace(",", ".")
+        try:
+            out.append(Decimal(s))
+        except InvalidOperation:
+            pass
+    return out
+
+
+def dec_fmt(d, comma=False):
+    s = format(d, "f")
+    return s.replace(".", ",") if comma else s

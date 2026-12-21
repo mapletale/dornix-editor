@@ -26,6 +26,9 @@ DEFAULTS = {
     "restore_session": True,
     "autosave": True,
     "language": "en",
+    "autocorrect": True,
+    "ruler": False,
+    "date_format": "%H:%M %d.%m.%Y",
 }
 
 
