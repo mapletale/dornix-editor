@@ -143,6 +143,12 @@ class KeyReader:
             name = _int_key(k)
             return name if name.startswith("M-") else "M-" + name
         if k == "\x1b":
+            # два Esc подряд - это два нажатия (например, Esc и сразу Alt+X, пока
+            # редактор был занят); второй возвращаем в очередь
+            try:
+                curses.unget_wch(k)
+            except (curses.error, AttributeError):
+                pass
             return "Esc"
         if k in "[O":
             seq = self._read_seq(k)

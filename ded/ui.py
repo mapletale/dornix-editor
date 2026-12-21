@@ -215,31 +215,47 @@ class UI:
         """Вопрос с кнопками. Вернуть значение выбранной кнопки или cancel."""
         if buttons is None:
             buttons = ((_("&Yes"), True), (_("&No"), False))
-        lines = []
-        for para in text.split("\n"):
-            lines.extend(_wrap(para, 60) or [""])
-        labels = ["[ " + parse_hot(b[0])[0] + " ]" for b in buttons]
-        bw = sum(len(l) for l in labels) + 2 * (len(labels) - 1)
-        w = max(max((display_width(l) for l in lines), default=10), bw, display_width(title) + 4) + 6
-        h = len(lines) + 4
         sel = default
         while True:
+            H, W = self.size()
+            # на узком экране текст переносится уже, а кнопки становятся компактнее
+            lines = []
+            for para in text.split("\n"):
+                lines.extend(_wrap(para, max(10, min(60, W - 8))) or [""])
+            names = [parse_hot(b[0]) for b in buttons]
+            for style in ("wide", "tight", "letter"):
+                if style == "wide":
+                    labels, gap, off = ["[ " + t + " ]" for t, _h in names], 2, 2
+                elif style == "tight":
+                    labels, gap, off = ["[" + t + "]" for t, _h in names], 1, 1
+                else:   # только подчёркнутые буквы
+                    labels = ["[" + (t[hi] if hi >= 0 else t[:1]) + "]" for t, hi in names]
+                    gap, off = 1, 1
+                bw = sum(len(l) for l in labels) + gap * (len(labels) - 1)
+                if bw <= W - 4:
+                    break
+            letters = style == "letter"
+            w = max(max((display_width(l) for l in lines), default=10), bw, display_width(title) + 4) + 6
+            h = len(lines) + 4
             self.background()
             y, x, h, w = self.centered_box(h, w)
+            rows = h - 4 if h >= len(lines) + 4 else max(0, h - 3)   # без пустой строки, если тесно
             self.frame(y, x, h, w, title)
-            for i, l in enumerate(lines[: h - 4]):
+            for i, l in enumerate(lines[:rows]):
                 self.put(y + 1 + i, x + 3, l, self.pal["dialog"], w - 6)
             bx = x + (w - bw) // 2
             pos = []
             for i, (b, l) in enumerate(zip(buttons, labels)):
                 a = self.pal["button_sel"] if i == sel else self.pal["button"]
                 text_, hi = parse_hot(b[0])
+                if letters:
+                    text_, hi = (text_[hi] if hi >= 0 else text_[:1]), 0
                 self.put(y + h - 2, bx, l, a)
                 if hi >= 0:
-                    self.put(y + h - 2, bx + 2 + hi, text_[hi],
+                    self.put(y + h - 2, bx + off + hi, text_[hi],
                              a | curses.A_UNDERLINE if i == sel else self.pal["dialog_hot"] | curses.A_UNDERLINE)
                 pos.append((bx, bx + len(l)))
-                bx += len(l) + 2
+                bx += len(l) + gap
             self.refresh()
             k = self.read_key()
             if k in ("Left", "S-Tab"):
