@@ -44,7 +44,7 @@ def _win_copy(text):
     k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
     u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
     u32.SetClipboardData.restype = wintypes.HANDLE
-    data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le") + b"\0\0"
+    data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le", "replace") + b"\0\0"
     for _i in range(5):
         if u32.OpenClipboard(None):
             break
@@ -95,7 +95,7 @@ def copy(text):
             return _win_copy(text)
         except Exception:
             return False
-    data = text.encode("utf-8")
+    data = text.encode("utf-8", "replace")
     for cmd in _copy_cmds():
         try:
             p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,

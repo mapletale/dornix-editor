@@ -48,7 +48,7 @@ def parse_needle(text):
     h = t[2:] if t.lower().startswith("0x") else t
     if re.fullmatch(r"(?:[0-9a-fA-F]{2}\s*)+", h) and (" " in h or t.lower().startswith("0x")):
         return bytes.fromhex(re.sub(r"\s+", "", h))
-    return text.encode("utf-8")
+    return text.encode("utf-8", "surrogateescape")
 
 
 def parse_offset(text, size):

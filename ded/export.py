@@ -127,7 +127,7 @@ def printers():
 
 def print_text(text, printer=None, copies=1):
     """Отправить текст на печать. Бросает RuntimeError с кодом причины."""
-    data = text.encode("utf-8")
+    data = text.encode("utf-8", "replace")
     if sys.platform == "win32":
         fd, tmp = tempfile.mkstemp(suffix=".txt")
         with os.fdopen(fd, "wb") as f:

@@ -141,7 +141,7 @@ class App:
                 path = base + ".ded-recover"
                 try:
                     with open(path, "wb") as f:
-                        f.write(d.buf.text().encode("utf-8"))
+                        f.write(d.buf.text().encode("utf-8", "surrogateescape"))
                     saved.append(path)
                 except OSError:
                     pass
@@ -332,6 +332,9 @@ class App:
                 self.ui.message(_("Error"), _("Cannot open file:\n%s\n%s") % (path, e), error=True)
                 return None
             msg = _("Opened: %s (%s)") % (buf.name, encodings.short_name(buf.encoding))
+            if buf.mixed_eol:
+                msg += "  " + _("Mixed line endings: will be saved as %s") % (
+                    {"\r\n": "CRLF", "\r": "CR"}.get(buf.eol, "LF"))
         else:
             if codec:
                 buf.encoding = codec
@@ -1584,7 +1587,8 @@ class App:
                 return
             mode = r
         try:
-            with open(path, mode, encoding=self.doc.buf.encoding, newline="") as f:
+            with open(path, mode, encoding=self.doc.buf.encoding, newline="",
+                      errors="surrogateescape") as f:
                 f.write(text.replace("\n", self.doc.buf.eol))
             self.message(_("Block written to %s") % os.path.basename(path))
         except (OSError, UnicodeEncodeError) as e:
@@ -1596,7 +1600,7 @@ class App:
         try:
             size = len(b.encode())
         except UnicodeEncodeError:
-            size = len(b.text().encode("utf-8"))
+            size = len(b.text().encode("utf-8", "surrogateescape"))
         self.ui.message(_("Statistics"),
                         _("Lines: %d\nWords: %d\nCharacters: %d\nWithout spaces: %d\nSize: %d bytes\nEncoding: %s")
                         % (lines, words, chars, sum(1 for ch in b.text() if not ch.isspace()), size,
@@ -2219,7 +2223,8 @@ class App:
             try:
                 os.makedirs(d, exist_ok=True)
                 base = os.path.join(d, self._autosave_id(doc))
-                with open(base + ".txt.tmp", "w", encoding="utf-8", newline="") as f:
+                with open(base + ".txt.tmp", "w", encoding="utf-8", newline="",
+                          errors="surrogateescape") as f:
                     f.write(doc.buf.text())
                 os.replace(base + ".txt.tmp", base + ".txt")
                 with open(base + ".json", "w", encoding="utf-8") as f:
@@ -2244,7 +2249,7 @@ class App:
         if not os.path.exists(base + ".txt"):
             return
         try:
-            with open(base + ".txt", encoding="utf-8", newline="") as f:
+            with open(base + ".txt", encoding="utf-8", newline="", errors="surrogateescape") as f:
                 text = f.read()
             when = os.path.getmtime(base + ".txt")
         except OSError:
@@ -2284,7 +2289,8 @@ class App:
             return
         for n in sorted(names):
             try:
-                with open(os.path.join(d, n), encoding="utf-8", newline="") as f:
+                with open(os.path.join(d, n), encoding="utf-8", newline="",
+                          errors="surrogateescape") as f:
                     text = f.read()
             except OSError:
                 continue
@@ -2968,7 +2974,7 @@ class App:
         try:
             data = b.encode()
         except UnicodeEncodeError:
-            data = b.encode("utf-8")
+            data = b.encode("utf-8")  # noqa
         HexView(self.ui, b.name, Source(data=data)).run()
 
     def cmd_hex_open(self):

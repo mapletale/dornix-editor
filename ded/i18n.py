@@ -621,3 +621,5 @@ FR.update({
     'Word completio&n': 'Compléter le &mot',
     '[block] ': '[bloc] ',
 })
+RU.update({'Mixed line endings: will be saved as %s': 'Разные концы строк: при сохранении будут %s'})
+FR.update({'Mixed line endings: will be saved as %s': 'Fins de ligne mélangées : enregistrées en %s'})

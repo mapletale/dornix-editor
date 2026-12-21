@@ -40,6 +40,7 @@ class Buffer:
         self.saved_id = 0
         self.mtime = None
         self.marks = set()      # закладки (номера строк)
+        self.mixed_eol = False  # в файле были разные концы строк
         self.spots = []         # места последних правок [строка, колонка] (Shift+F5)
         self.edits = 0          # счётчик правок
 
@@ -234,7 +235,14 @@ class Buffer:
             self.eol = "\r"
         else:
             self.eol = "\n"
-        if crlf or cr:
+        # одинокие \r, не являющиеся концом строки, остаются в тексте как есть (видны как ^M),
+        # поэтому файл с LF и случайными CR сохраняется байт в байт
+        self.mixed_eol = False
+        if self.eol == "\r\n":
+            self.mixed_eol = lf > 0
+            text = text.replace("\r\n", "\n")
+        elif self.eol == "\r":
+            self.mixed_eol = lf > 0 or crlf > 0
             text = text.replace("\r\n", "\n").replace("\r", "\n")
         self.path = path
         self.encoding = codec
@@ -247,7 +255,8 @@ class Buffer:
 
     def encode(self, codec=None):
         """Закодировать текст; бросает UnicodeEncodeError."""
-        return self.eol.join(self.lines).encode(codec or self.encoding)
+        # байты, которые не удалось прочитать, записываются обратно как были
+        return self.eol.join(self.lines).encode(codec or self.encoding, "surrogateescape")
 
     def save(self, path=None, backup=False):
         path = path or self.path

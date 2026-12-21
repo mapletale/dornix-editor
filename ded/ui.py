@@ -17,7 +17,7 @@ def clip(s, w):
         cw = char_width(ch) if ch >= " " else 1
         if cur + cw > w:
             break
-        out.append(ch if ch >= " " else "?")
+        out.append(ch if " " <= ch < "\ud800" or ch > "\udfff" else "?")
         cur += cw
     return "".join(out), cur
 
