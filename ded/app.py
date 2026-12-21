@@ -2918,45 +2918,45 @@ class App:
         self.cmd_complete_word()
 
     def _completions(self, d, prefix):
+        """Слова с таким началом: сначала ближайшие к курсору, сначала с тем же регистром.
+        Слово в другом регистре подстраивается под набранное (Bea -> Beautiful)."""
         import re
-        rx = re.compile(r"(?<!\w)" + re.escape(prefix) + r"\w+")
-        seen = set()
-        out = []
+        rx = re.compile(r"(?<!\w)" + re.escape(prefix) + r"\w+", re.IGNORECASE)
+        found = []
 
         def scan(lines):
             for line in lines:
-                if prefix not in line:
-                    continue
                 for m in rx.finditer(line):
-                    w = m.group(0)
-                    if w not in seen:
-                        seen.add(w)
-                        out.append(w)
-                        if len(out) >= 200:
-                            return True
+                    found.append(m.group(0))
+                if len(found) >= 400:
+                    return True
             return False
 
         r = d.r
         here = d.lines[r]
-        left = [m.group(0) for m in rx.finditer(here[:d.c - len(prefix)])][::-1]
-        right = [m.group(0) for m in rx.finditer(here[d.c:])]
-        for w in left:
-            if w not in seen:
-                seen.add(w)
-                out.append(w)
+        found.extend(m.group(0) for m in reversed(list(rx.finditer(here[:d.c - len(prefix)]))))
         # ближайшие строки сначала: вверх, затем вниз, затем другие окна
-        if scan(d.lines[r - 1::-1] if r else []):
-            return out
-        for w in right:
+        if not scan(d.lines[r - 1::-1] if r else []):
+            found.extend(m.group(0) for m in rx.finditer(here[d.c:]))
+            if not scan(d.lines[r + 1:]):
+                for other in self.docs:
+                    if other is not d and scan(other.lines):
+                        break
+        same = [w for w in found if w.startswith(prefix)]
+        def adapt(w):
+            rest = w[len(prefix):]
+            if prefix.isupper() and len(prefix) > 1:
+                return prefix + rest.upper()
+            if prefix.islower() and w.isupper():
+                return prefix + rest.lower()
+            return prefix + rest
+        other = [adapt(w) for w in found if not w.startswith(prefix)]
+        out, seen = [], set()
+        for w in same + other:
             if w not in seen:
                 seen.add(w)
                 out.append(w)
-        if scan(d.lines[r + 1:]):
-            return out
-        for other in self.docs:
-            if other is not d and scan(other.lines):
-                break
-        return out
+        return out[:200]
 
     def hex_view_file(self, path):
         try:

@@ -150,3 +150,13 @@ def test_hex_helpers(tmp_path):
     src = hexview.Source(path=str(p))
     assert src.find(b"NEEDLE", 0) == 3_000_000
     src.close()
+
+
+def test_completion_adapts_case():
+    from ded.app import App
+    from ded.document import Document
+    app = App.__new__(App)
+    d = Document()
+    d.insert_text("Beautiful beauty BEAST\nbea")
+    app.docs = [d]
+    assert App._completions(app, d, "bea") == ["beauty", "beautiful", "beast"]

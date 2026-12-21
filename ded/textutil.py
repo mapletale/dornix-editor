@@ -16,6 +16,8 @@ def char_width(ch):
     if unicodedata.combining(ch):
         return 0
     cat = unicodedata.category(ch)
+    if cat == "Cn":
+        return 1    # неназначенный символ: старые версии Python считают по-разному
     if cat in ("Mn", "Me") or (cat == "Cf" and o != 0xAD):
         return 0
     if unicodedata.east_asian_width(ch) in ("W", "F"):
