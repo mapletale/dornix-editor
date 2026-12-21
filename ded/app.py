@@ -39,6 +39,32 @@ SYMBOLS = (
 )
 
 
+def _win_utf8_console():
+    """Консоль Windows в кодовой странице UTF-8: иначе часть символов (“ ” — €)
+    может выводиться знаком вопроса. Вернуть прежние страницы."""
+    if not WINDOWS:
+        return None
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        old = (k.GetConsoleOutputCP(), k.GetConsoleCP())
+        k.SetConsoleOutputCP(65001)
+        k.SetConsoleCP(65001)
+        return old
+    except Exception:
+        return None
+
+
+def _win_restore_console(old):
+    if old:
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleOutputCP(old[0])
+            ctypes.windll.kernel32.SetConsoleCP(old[1])
+        except Exception:
+            pass
+
+
 def _ensure_utf8_locale():
     """Включить локаль с UTF-8, чтобы ввод и вывод кириллицы работали без кракозябр."""
     try:
@@ -122,12 +148,14 @@ class App:
     def run(self):
         _ensure_utf8_locale()
         os.environ.setdefault("ESCDELAY", "25")
+        cp = _win_utf8_console()
         try:
             curses.wrapper(self._main)
         except Exception:
             self._emergency_save()
             raise
         finally:
+            _win_restore_console(cp)
             try:
                 self.state.save()
             except Exception:

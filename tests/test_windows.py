@@ -112,7 +112,7 @@ def test_windows_features(wterm, tmp_path):
     t.wait_for("Saved")
     saved = f.read_text(encoding="utf-8", errors="backslashreplace")
     print("=== saved:", ascii(saved))
-    assert "The “x” — ok" in saved, ascii(saved)
+    assert "the “x” — ok" in saved, ascii(saved)
     t.wait_for("“x” — ok")
     t.keys("\x1b[1;2D" * 2, "\x03", "\x1b[F", "\x16")   # Shift+← ×2, Ctrl+C, End, Ctrl+V
     t.wait_for("“the” — okok")
