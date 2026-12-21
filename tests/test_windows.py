@@ -105,7 +105,7 @@ def test_windows_features(wterm, tmp_path):
     t = wterm(f)
     t.wait_for("File")
     t.keys("beautiful bea", "\x1b[1;3C")          # Alt+→ - дополнение слова
-    t.wait_for("beautiful beautiful")
+    t.wait_for("Beautiful beautiful")
     t.keys("\r12*3+4 =", "\x1b[20;5~")            # Ctrl+F9 - калькулятор
     t.wait_for("12*3+4 = 40")
     t.keys("\r", '"teh" -- ok')                   # автозамена

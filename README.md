@@ -1,5 +1,7 @@
 # Dornix Editor (ded)
 
+[![tests](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml/badge.svg)](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml)
+
 Быстрый текстовый редактор для терминала: меню по F10, строка функциональных
 клавиш, блоки (в том числе прямоугольные), рисование рамок псевдографикой,
 форматирование абзацев, проверка орфографии, подсветка синтаксиса, макросы,
@@ -27,6 +29,19 @@ ded -e cp866 old.txt     # принудительно указать кодир�
 ```
 
 Нужен Python 3.8+. На Windows автоматически ставится `windows-curses`.
+
+## Где работает
+
+Каждое изменение автоматически проверяется на GitHub (вкладка Actions) на Linux, macOS и
+Windows с Python 3.8–3.13, в том числе в настоящем псевдотерминале и в настоящей консоли Windows.
+
+- **Linux** — любой терминал: GNOME Terminal, Konsole, xterm, tmux, screen, консоль Linux, по ssh.
+- **macOS** — Terminal и iTerm2. Чтобы Alt-сочетания работали, включите «Option как Meta»
+  (Terminal → Настройки → Профили → Клавиатура).
+- **Windows** — Windows Terminal и обычная консоль. Буфер обмена — системный. В консоли Windows
+  нет сочетаний Alt+= и Alt+/, поэтому калькулятор есть ещё на Ctrl+F9, а дополнение слова —
+  на Alt+→. Ctrl+Shift+стрелки и Alt+Shift+стрелки (колонный блок) поддержаны, но на живой
+  клавиатуре Windows пока не проверялись — если что-то не так, напишите.
 
 ## Что умеет
 

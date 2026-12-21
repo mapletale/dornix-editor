@@ -14,6 +14,9 @@ classifiers = [
     "Environment :: Console :: Curses",
     "Natural Language :: Russian",
     "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Topic :: Text Editors",
 ]
 dependencies = ["spylls>=0.1.7", "windows-curses; sys_platform == 'win32'"]
