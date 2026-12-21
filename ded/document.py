@@ -1,6 +1,6 @@
-"""Документ: буфер + курсор + выделение и все операции редактирования.
+"""Document: buffer + cursor + selection and all editing operations.
 
-Модуль не зависит от curses, поэтому его легко тестировать.
+The module does not depend on curses, so it is easy to test.
 """
 
 import re
@@ -34,16 +34,16 @@ class Document:
         self.r = 0
         self.c = 0
         self.want_x = 0
-        self.anchor = None      # (r, c) начала выделения
-        self.anchor_x = 0       # экранная колонка начала (для колонного блока)
-        self.colsel = False     # прямоугольное выделение
+        self.anchor = None      # (r, c) where the selection starts
+        self.anchor_x = 0       # screen column of the start (for the column block)
+        self.colsel = False     # rectangular selection
         self.overwrite = False
         self.top = 0
         self.left = 0
         self._draw_mem = None
-        self.lang = None        # язык подсветки синтаксиса
+        self.lang = None        # syntax highlighting language
 
-    # ================================================================ базовое
+    # ================================================================ basics
     @property
     def lines(self):
         return self.buf.lines
@@ -84,7 +84,7 @@ class Document:
             self.remember_spot()
 
     def remember_spot(self):
-        """Запомнить место правки; соседние строки сливаются в одно место."""
+        """Remember an edit spot; neighbouring lines merge into one spot."""
         spots = self.buf.spots
         if spots and abs(spots[-1][0] - self.r) <= 1:
             spots[-1][:] = [self.r, self.c]
@@ -93,7 +93,7 @@ class Document:
             spots.append([self.r, self.c])
             del spots[:-SPOTS_LIMIT]
 
-    # ================================================================ выделение
+    # ================================================================ selection
     def has_sel(self):
         if self.anchor is None:
             return False
@@ -116,13 +116,13 @@ class Document:
             self.colsel = column
 
     def vx(self):
-        """Экранная колонка курсора; в колонном блоке может быть за концом строки."""
+        """Screen column of the cursor; in a column block it may be past the end of the line."""
         if self.colsel and self.anchor is not None:
             return max(self.want_x, self.cur_x())
         return self.cur_x()
 
     def move_virtual(self, dx=0, x=None):
-        """Сдвиг курсора по экранным колонкам с выходом за конец строки (колонный блок)."""
+        """Move the cursor by screen columns, past the end of the line (column block)."""
         self.want_x = max(0, self.want_x + dx) if x is None else max(0, x)
         self.c = x_to_col(self.line(), self.want_x, self.s.tab_width)
 
@@ -131,7 +131,7 @@ class Document:
         return (a, b) if a <= b else (b, a)
 
     def col_rect(self):
-        """(r1, r2, x1, x2) прямоугольного выделения."""
+        """(r1, r2, x1, x2) of the rectangular selection."""
         ar, ac = self.anchor
         ax = self.anchor_x
         cx = self.vx()
@@ -144,7 +144,7 @@ class Document:
         return x_to_col(line, x1, tw), x_to_col(line, x2, tw)
 
     def sel_text(self):
-        """Текст выделения: (text, прямоугольный ли)."""
+        """Selection text: (text, is_rectangular)."""
         if not self.has_sel():
             return "", False
         if self.colsel:
@@ -161,7 +161,7 @@ class Document:
         return self.buf.get_text(r1, c1, r2, c2), False
 
     def sel_lines(self):
-        """Диапазон строк, затронутых выделением (или текущая строка)."""
+        """Range of lines touched by the selection (or the current line)."""
         if not self.has_sel():
             return self.r, self.r
         (r1, _), (r2, c2) = self.sel_range()
@@ -170,7 +170,7 @@ class Document:
         return r1, r2
 
     def delete_sel(self):
-        """Удалить выделение (внутри уже открытой группы отмены)."""
+        """Delete the selection (inside an already open undo group)."""
         if not self.has_sel():
             self.clear_sel()
             return False
@@ -213,7 +213,7 @@ class Document:
         else:
             self.set_cursor(self.r, len(self.line()))
 
-    # ================================================================ движение
+    # ================================================================ movement
     def _skip_zero_right(self):
         line = self.line()
         while self.c < len(line) and char_width(line[self.c]) == 0:
@@ -245,7 +245,7 @@ class Document:
     def move_vert(self, n):
         r = max(0, min(self.r + n, len(self.lines) - 1))
         if r == self.r and n:
-            # на первой/последней строке уходим в начало/конец
+            # on the first/last line go to the start/end
             self.set_cursor(r, 0 if n < 0 else len(self.lines[r]))
             return
         self.r = r
@@ -329,7 +329,7 @@ class Document:
                 c = 0 if step > 0 else len(self.lines[r]) - 1
         return False
 
-    # ================================================================ ввод
+    # ================================================================ input
     def insert_text(self, text, kind="paste"):
         self._begin(kind)
         self.delete_sel()
@@ -361,7 +361,7 @@ class Document:
         ind = leading_ws(line)
         if b <= len(ind):
             return
-        # убрать все пробелы в месте разрыва
+        # remove all spaces at the break
         b0 = b
         while b0 > len(ind) and line[b0 - 1] == " ":
             b0 -= 1
@@ -381,7 +381,7 @@ class Document:
         ind = ""
         if self.s.auto_indent:
             ind = leading_ws(self.line())[: self.c]
-        # убираем хвостовые пробелы перед разрывом
+        # remove trailing spaces before the break
         line = self.line()
         c0 = self.c
         while c0 > len(ind) and line[c0 - 1] in " \t" and c0 > 0:
@@ -417,7 +417,7 @@ class Document:
             ind = leading_ws(line)
             c1 = self.c - 1
             if self.s.expand_tabs and self.c <= len(ind) and ind[: self.c].strip(" ") == "":
-                # «умный» Backspace в отступе: до предыдущей позиции табуляции
+                # "smart" Backspace in the indent: back to the previous tab stop
                 tw = self.s.tab_width
                 x = self.c
                 target = ((x - 1) // tw) * tw
@@ -476,7 +476,7 @@ class Document:
         self.buf.delete(self.r, self.c, self.r, len(self.line()))
         self._end()
 
-    # ================================================================ строки
+    # ================================================================ lines
     def delete_line(self):
         self._begin("edit")
         r1, r2 = self.sel_lines()
@@ -576,7 +576,7 @@ class Document:
         r1, r2 = self.sel_lines()
         if r1 == r2:
             r1, r2 = 0, len(self.lines) - 1
-            # не сортируем последнюю пустую строку
+            # do not sort the last empty line
             if r2 > 0 and self.lines[r2] == "":
                 r2 -= 1
         block = sorted(self.lines[r1:r2 + 1], key=lambda s: s.casefold(), reverse=reverse)
@@ -590,7 +590,7 @@ class Document:
         self.set_cursor(min(self.r, len(self.lines) - 1), self.c)
         self._end()
 
-    # ================================================================ регистр
+    # ================================================================ case
     def change_case(self, mode):
         if self.has_sel():
             if self.colsel:
@@ -618,7 +618,7 @@ class Document:
         self.buf.replace(r1, c1, r2, c2, new)
         self._end()
 
-    # ================================================================ буфер обмена
+    # ================================================================ clipboard
     def paste(self, text, column=False):
         if not column:
             self.insert_text(text, "paste")
@@ -643,7 +643,7 @@ class Document:
         self.set_cursor(r0, x_to_col(self.lines[r0], x, tw))
         self._end()
 
-    # ================================================================ форматирование
+    # ================================================================ formatting
     def para_bounds(self, r):
         n = len(self.lines)
         while r < n and not self.lines[r].strip():
@@ -671,7 +671,7 @@ class Document:
         return r1 + len(new) - 1
 
     def format_paragraph(self, justify=False):
-        """Переформатировать абзац под курсором; курсор переходит к следующему."""
+        """Reformat the paragraph under the cursor; the cursor moves to the next one."""
         self._begin("edit")
         if self.has_sel():
             a, b = self.sel_lines()
@@ -705,7 +705,7 @@ class Document:
         self.clear_sel()
 
     def align(self, mode):
-        """Выравнивание строк: left, center, right, justify."""
+        """Align lines: left, center, right, justify."""
         r1, r2 = self.sel_lines()
         m = self.s.right_margin
         tw = self.s.tab_width
@@ -731,7 +731,7 @@ class Document:
         self.anchor = None
         self._end()
 
-    # ================================================================ поиск
+    # ================================================================ search
     @staticmethod
     def make_pattern(query, case=False, word=False, regex=False):
         pat = query if regex else re.escape(query)
@@ -740,7 +740,7 @@ class Document:
         return re.compile(pat, 0 if case else re.IGNORECASE)
 
     def find(self, pattern, backward=False, wrap=True):
-        """Найти и выделить следующее совпадение. Вернуть True/'wrapped'/False."""
+        """Find and select the next match. Return True/'wrapped'/False."""
         n = len(self.lines)
         if backward:
             if self.has_sel():
@@ -835,9 +835,9 @@ class Document:
         self._end()
         return count
 
-    # ================================================================ рисование
+    # ================================================================ drawing
     def draw_move(self, direction, style):
-        """Перемещение в режиме рисования. style: 1/2 линия, 0 ластик, None - без рисования."""
+        """Move in drawing mode. style: 1/2 line, 0 eraser, None no drawing."""
         dr, dc = {boxdraw.UP: (-1, 0), boxdraw.DOWN: (1, 0),
                   boxdraw.LEFT: (0, -1), boxdraw.RIGHT: (0, 1)}[direction]
         r, c = self.r, self.c
@@ -868,7 +868,7 @@ class Document:
         old = self.lines[r][c]
         mem = self._draw_mem
         if mem and mem[0] == (r, c) and mem[1] == old:
-            conns = list(mem[2])   # истинные связи конца линии
+            conns = list(mem[2])   # true connections of the line end
         else:
             conns = list(boxdraw.connections(old))
         conns[direction] = style if style else 0
@@ -881,7 +881,7 @@ class Document:
         self._draw_mem = ((r, c), new, tuple(conns))
 
     def draw_box(self, style=1):
-        """Нарисовать рамку вокруг прямоугольного выделения."""
+        """Draw a box around the rectangular selection."""
         if not self.has_sel():
             return False
         ar, ac = self.anchor
@@ -913,7 +913,7 @@ class Document:
         self._end()
         return True
 
-    # ================================================================ отмена
+    # ================================================================ undo
     def undo(self):
         pos = self.buf.undo()
         if pos is not None:

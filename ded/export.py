@@ -1,4 +1,4 @@
-"""Экспорт текста в HTML, RTF, DOCX, PDF и печать."""
+"""Export text to HTML, RTF, DOCX, PDF, and printing."""
 
 import html
 import os
@@ -94,7 +94,7 @@ def office_binary():
 
 
 def to_pdf(text, path):
-    """PDF через LibreOffice (если установлен). Бросает RuntimeError."""
+    """PDF via LibreOffice (if installed). Raises RuntimeError."""
     office = office_binary()
     if not office:
         raise RuntimeError("office")
@@ -114,7 +114,7 @@ def to_pdf(text, path):
 
 
 def printers():
-    """Список принтеров (CUPS) или []."""
+    """List of printers (CUPS) or []."""
     if not shutil.which("lpstat"):
         return []
     try:
@@ -126,13 +126,13 @@ def printers():
 
 
 def print_text(text, printer=None, copies=1):
-    """Отправить текст на печать. Бросает RuntimeError с кодом причины."""
+    """Send text to the printer. Raises RuntimeError with a reason code."""
     data = text.encode("utf-8", "replace")
     if sys.platform == "win32":
         fd, tmp = tempfile.mkstemp(suffix=".txt")
         with os.fdopen(fd, "wb") as f:
             f.write(b"\xef\xbb\xbf" + data)
-        os.startfile(tmp, "print")  # noqa - только Windows
+        os.startfile(tmp, "print")  # noqa - Windows only
         return
     if shutil.which("lp"):
         cmd = ["lp", "-n", str(copies)]

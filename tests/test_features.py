@@ -27,10 +27,10 @@ def test_bookmarks_follow_edits():
     b = Buffer()
     b.set_text("a\nb\nc\nd")
     b.marks = {1, 3}
-    b.insert(0, 0, "x\ny\n")       # две строки сверху
+    b.insert(0, 0, "x\ny\n")       # two lines at the top
     assert b.marks == {3, 5}
     b.close_group()
-    b.delete(0, 0, 2, 0)           # убрали их
+    b.delete(0, 0, 2, 0)           # removed them
     assert b.marks == {1, 3}
     b.undo()
     assert b.marks == {3, 5}

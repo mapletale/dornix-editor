@@ -1,4 +1,4 @@
-"""Настройки и состояние (последние файлы, позиции курсора)."""
+"""Settings and state (recent files, cursor positions)."""
 
 import json
 import os
@@ -57,7 +57,7 @@ def config_path():
 
 
 def load_keys():
-    """Пользовательские сочетания: {"C-s": "save", ...}."""
+    """User key bindings: {"C-s": "save", ...}."""
     data = _load("keys.json")
     return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)
             and not k.startswith("_")}

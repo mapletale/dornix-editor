@@ -1,6 +1,6 @@
-"""Сквозные проверки: настоящий процесс ded в псевдотерминале, экран разбирает pyte.
+"""End-to-end checks: a real ded process in a pseudo-terminal, the screen parsed by pyte.
 
-На Windows псевдотерминала нет, там эти тесты пропускаются.
+Windows has no pseudo-terminal, so these tests are skipped there.
 """
 
 import os
@@ -92,7 +92,7 @@ class Term:
     def quit(self):
         if self.exited is None:
             self.keys(ALT_X, wait=0.2)
-            end = time.time() + 5           # медленные машины: ждём выход или вопрос
+            end = time.time() + 5           # slow machines: wait for exit or the question
             while self.exited is None and "Save changes" not in self.text() and time.time() < end:
                 self.pump(0.1)
             if self.exited is None and "Save changes" in self.text():
@@ -144,7 +144,7 @@ def test_every_menu_opens(term, tmp_path, lang, title):
     t.wait_for(title)
     t.keys(F10)
     for _i in range(9):
-        t.keys("\x1b[C")          # вправо по всем меню
+        t.keys("\x1b[C")          # right through all the menus
         assert t.alive()
     t.keys(ESC, ESC)
     t.quit()

@@ -1,8 +1,8 @@
-"""Чтение клавиш из curses и приведение их к понятным именам.
+"""Reading keys from curses and turning them into readable names.
 
-Имена: 'a', 'Я' (печатные символы), 'Enter', 'Tab', 'Backspace', 'Esc',
+Names: 'a', 'Я' (printable characters), 'Enter', 'Tab', 'Backspace', 'Esc',
 'C-s', 'M-x', 'F1', 'S-F7', 'C-Left', 'M-S-Up', 'Mouse', 'Resize',
-('Paste', текст) для вставки из терминала (bracketed paste).
+('Paste', text) for pasting from the terminal (bracketed paste).
 """
 
 import curses
@@ -31,7 +31,7 @@ for _n in range(1, 13):
     _BASE[curses.KEY_F0 + _n + 36] = "C-S-F%d" % _n
     _BASE[curses.KEY_F0 + _n + 48] = "M-F%d" % _n
 
-# PDCurses (пакет windows-curses) отдаёт сочетания своими кодами, см. PDCurses/curses.h
+# PDCurses (the windows-curses package) returns key combinations as its own codes, see PDCurses/curses.h
 if sys.platform == "win32":
     for _n in range(1, 13):           # Shift +12, Ctrl +24, Alt +36
         _BASE[curses.KEY_F0 + _n + 36] = "M-F%d" % _n
@@ -57,8 +57,8 @@ if sys.platform == "win32":
 
 
 def _win_mods(name):
-    """PDCurses отдаёт только один модификатор (Shift важнее всех). Добавляем остальные,
-    спросив Windows, какие клавиши зажаты сейчас: Ctrl+Shift+стрелка, Alt+Shift+стрелка."""
+    """PDCurses reports only one modifier (Shift wins over all). Add the others
+    by asking Windows which keys are held down now: Ctrl+Shift+arrow, Alt+Shift+arrow."""
     try:
         import ctypes
         ks = ctypes.windll.user32.GetAsyncKeyState
@@ -86,7 +86,7 @@ def _win_mods(name):
 _EXT_NAMES = {"UP": "Up", "DN": "Down", "LFT": "Left", "RIT": "Right", "HOM": "Home",
               "END": "End", "PRV": "PgUp", "NXT": "PgDn", "DC": "Del", "IC": "Ins"}
 _EXT_RE = re.compile(r"^k(UP|DN|LFT|RIT|HOM|END|PRV|NXT|DC|IC)(\d)$")
-# xterm: модификатор = 1 + (Shift=1, Alt=2, Ctrl=4)
+# xterm: modifier = 1 + (Shift=1, Alt=2, Ctrl=4)
 _CSI_FINAL = {"A": "Up", "B": "Down", "C": "Right", "D": "Left", "H": "Home", "F": "End",
               "P": "F1", "Q": "F2", "R": "F3", "S": "F4"}
 _CSI_TILDE = {"1": "Home", "2": "Ins", "3": "Del", "4": "End", "5": "PgUp", "6": "PgDn",
@@ -96,7 +96,7 @@ _CSI_TILDE = {"1": "Home", "2": "Ins", "3": "Del", "4": "End", "5": "PgUp", "6":
 
 
 def mods_prefix(m):
-    """Числовой модификатор xterm -> префикс 'C-M-S-'."""
+    """Numeric xterm modifier -> prefix 'C-M-S-'."""
     m -= 1
     p = ""
     if m & 4:
@@ -162,10 +162,10 @@ class KeyReader:
             return "\x03"
 
     app = None
-    playing = 0     # сколько клавиш макроса ещё в очереди
+    playing = 0     # how many macro keys are still queued
 
     def read(self, timeout=-1):
-        """Прочитать одну клавишу. Вернуть имя, ('Paste', text) или None."""
+        """Read one key. Return a name, ('Paste', text) or None."""
         if self.pending:
             if self.playing:
                 self.playing -= 1
@@ -198,8 +198,8 @@ class KeyReader:
             name = _int_key(k)
             return name if name.startswith("M-") else "M-" + name
         if k == "\x1b":
-            # два Esc подряд - это два нажатия (например, Esc и сразу Alt+X, пока
-            # редактор был занят); второй возвращаем в очередь
+            # two Esc in a row are two key presses (for example Esc and then Alt+X while
+            # the editor was busy); push the second one back into the queue
             try:
                 curses.unget_wch(k)
             except (curses.error, AttributeError):

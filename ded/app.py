@@ -1,4 +1,4 @@
-"""Главный модуль: окно редактора, меню, обработка клавиш."""
+"""Main module: editor window, menus, key handling."""
 
 import argparse
 import bisect
@@ -26,7 +26,7 @@ from .themes import Palette, THEMES, THEME_ORDER
 from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
 
 WINDOWS = sys.platform == "win32"
-LONG_LINE = 5000        # длиннее - подсветка и проверка только видимой части
+LONG_LINE = 5000        # longer lines: highlight and spell check only the visible part
 MOVE_KEYS = {"Left", "Right", "Up", "Down", "Home", "End", "PgUp", "PgDn"}
 DRAW_STYLES = [(1, N_("single ─")), (2, N_("double ═")), (0, N_("eraser"))]
 
@@ -40,8 +40,8 @@ SYMBOLS = (
 
 
 def _win_utf8_console():
-    """Консоль Windows в кодовой странице UTF-8: иначе часть символов (“ ” — €)
-    может выводиться знаком вопроса. Вернуть прежние страницы."""
+    """Put the Windows console into the UTF-8 code page; otherwise some characters (“ ” — €)
+    may be shown as question marks. Return the previous code pages."""
     if not WINDOWS:
         return None
     try:
@@ -66,7 +66,7 @@ def _win_restore_console(old):
 
 
 def _ensure_utf8_locale():
-    """Включить локаль с UTF-8, чтобы ввод и вывод кириллицы работали без кракозябр."""
+    """Enable a UTF-8 locale so that Cyrillic input and output are not garbled."""
     try:
         locale.setlocale(locale.LC_ALL, "")
     except locale.Error:
@@ -135,16 +135,16 @@ class App:
         self._rec_mark = 0
         self.last_autosave = time.monotonic()
         self.find_results = []
-        self.ring = []              # кольцо буфера обмена: [(текст, колонный)]
+        self.ring = []              # clipboard ring: [(text, is_column)]
         self.last_cmd = None
         self.prev_cmd = None
-        self._comp = None           # состояние автодополнения
-        self._back_i = None         # позиция в списке мест правок (Shift+F5)
+        self._comp = None           # word completion state
+        self._back_i = None         # position in the list of edit spots (Shift+F5)
         self.ruler_y = None
         self.autocorrect = AutoCorrect(self.cfg["language"], load_user_table())
         self.menus = self._build_menus()
 
-    # ================================================================ запуск
+    # ================================================================ startup
     def run(self):
         _ensure_utf8_locale()
         os.environ.setdefault("ESCDELAY", "25")
@@ -207,7 +207,7 @@ class App:
             self._set_cursor_shape(None)
             try:
                 if not WINDOWS and not curses.tigetstr("rmcup"):
-                    # терминал без отдельного экрана (консоль Linux): не оставлять за собой окно
+                    # terminal without an alternate screen (Linux console): do not leave the window behind
                     scr.erase()
                     scr.refresh()
             except curses.error:
@@ -217,7 +217,7 @@ class App:
 
     def _tty_write(self, s):
         if WINDOWS:
-            return      # консоль Windows через PDCurses: управляющие последовательности не нужны
+            return      # Windows console via PDCurses: no escape sequences needed
         try:
             sys.stdout.flush()
             os.write(sys.stdout.fileno(), s.encode("ascii"))
@@ -241,18 +241,18 @@ class App:
                ("terminal", N_("Terminal default"))]
 
     def _set_cursor_shape(self, shape):
-        """Форма курсора: block, blink_block, underline, bar, None (как было в терминале)."""
+        """Cursor shape: block, blink_block, underline, bar, None (as the terminal had it)."""
         if shape == "terminal":
             shape = None
         if shape == self.cursor_shape:
             return
         self.cursor_shape = shape
         if WINDOWS:
-            # PDCurses: curs_set(2) - блок, curs_set(1) - подчёркивание
+            # PDCurses: curs_set(2) is a block, curs_set(1) an underline
             self.ui.cursor_vis = 2 if shape in ("block", "blink_block") else 1
             return
         if os.environ.get("TERM", "").startswith("linux"):
-            # консоль Linux понимает свой вариант: ESC [ ? N c
+            # the Linux console has its own variant: ESC [ ? N c
             seq = {None: "\x1b[?0c", "block": "\x1b[?8c", "blink_block": "\x1b[?8c",
                    "underline": "\x1b[?2c", "bar": "\x1b[?2c"}[shape]
         else:
@@ -290,7 +290,7 @@ class App:
         if goto:
             self.doc.goto_line(goto)
 
-    # ================================================================ документы
+    # ================================================================ documents
     @property
     def pane(self):
         return self.panes[self.active]
@@ -301,7 +301,7 @@ class App:
 
     def _add_doc(self, doc):
         cur = self.doc if self.panes else None
-        # заменяем пустой безымянный документ
+        # replace an empty untitled document
         if cur is not None and cur.buf.path is None and not cur.buf.modified and \
                 len(cur.lines) == 1 and cur.lines[0] == "":
             i = self.docs.index(cur)
@@ -345,7 +345,7 @@ class App:
                 return self.open_path(p) if p else None
             if log and codec is None and is_binary(path):
                 if not self.docs:
-                    self.new_doc()          # диалогу нужен фон
+                    self.new_doc()          # the dialog needs a background
                 r = self.ui.confirm(_("Open"), _("\"%s\" looks like a binary file.") % os.path.basename(path),
                                     ((_("&Hex view"), "hex"), (_("As &text"), "text"),
                                      (_("&Cancel"), None)), cancel=None)
@@ -385,7 +385,7 @@ class App:
         return d
 
     def _log_stamp(self, d):
-        """Как в Блокноте: файл, начинающийся с .LOG, получает в конце дату и время."""
+        """As in Notepad: a file starting with .LOG gets the date and time appended."""
         d.clear_sel()
         last = len(d.lines) - 1
         d.set_cursor(last, len(d.lines[last]))
@@ -423,7 +423,7 @@ class App:
             else:
                 self.state.bookmarks.pop(path, None)
 
-    # ================================================================ сохранение
+    # ================================================================ saving
     def save_doc(self, doc=None, path=None):
         doc = doc or self.doc
         buf = doc.buf
@@ -477,12 +477,12 @@ class App:
                 return False
         return self.save_doc(doc, path)
 
-    # ================================================================ сообщения
+    # ================================================================ messages
     def message(self, text, error=False):
         self.msg = (text, error)
         self.msg_time = time.monotonic()
 
-    # ================================================================ отрисовка
+    # ================================================================ drawing
     def layout(self):
         H, W = self.scr.getmaxyx()
         y = 1
@@ -542,7 +542,7 @@ class App:
         titles = [parse_hot(t)[0] for t, _x in self.menus]
         total = sum(display_width(t) for t in titles)
         right = time.strftime("%H:%M")
-        # отступы сжимаются на узком экране; часы и имя - только если есть место
+        # padding shrinks on a narrow screen; clock and name only if there is room
         pad = 2 if total + 2 * len(titles) + 1 <= W - len(right) - 2 else 1
         show_clock = total + pad * len(titles) + 1 <= W - len(right) - 2
         x = 0 if pad == 1 else 1
@@ -592,7 +592,7 @@ class App:
                 break
 
     def draw_ruler(self, W):
-        """Линейка: колонки, позиции табуляции (▼), правое поле (◄), колонка курсора."""
+        """Ruler: columns, tab stops (▼), right margin (◄), cursor column."""
         p = self.pal
         pane = self.pane
         d = pane.doc
@@ -627,7 +627,7 @@ class App:
         self.ui.fill(self.divider_y, 0, W, p["status"])
         self.ui.put(self.divider_y, 1, "══ " + d.buf.name + " ", p["status"])
 
-    # ---------------------------------------------------------------- перенос строк
+    # ---------------------------------------------------------------- soft wrap
     def _wp(self, pane, r):
         return wrap_points(pane.doc.lines[r], pane.text_w, self.settings.tab_width)
 
@@ -672,7 +672,7 @@ class App:
             pane.left = cx - w + 1 + w // 4
 
     def _visual_rows(self, pane):
-        """Экранные строки панели: (номер строки, начало, конец, x начала, первая ли)."""
+        """Screen rows of a pane: (line number, start, end, start x, is first)."""
         d = pane.doc
         n = len(d.lines)
         out = []
@@ -764,7 +764,7 @@ class App:
                 r1, r2, x1, x2 = sel_col
                 if r1 <= r <= r2:
                     cx1, cx2 = x1, x2
-            # очень длинная строка: раскрашиваем и проверяем только видимый кусок
+            # very long line: highlight and spell check only the visible piece
             start = s0
             if not wrap and left and len(line) > LONG_LINE:
                 start = max(0, x_to_col(line, left, tw) - 1)
@@ -813,7 +813,7 @@ class App:
                         si += 1
                     if si < len(spans) and spans[si][0] <= idx:
                         attr = spans[si][2]
-                        # ошибка орфографии поверх цвета синтаксиса
+                        # spelling mistake on top of the syntax color
                         for a_, b_, at in spans[si + 1:si + 3]:
                             if a_ <= idx < b_:
                                 attr = at
@@ -868,7 +868,7 @@ class App:
         d = self.doc
         b = d.buf
         self.ui.fill(y, 0, W, p["status"])
-        parts = []   # (текст, цвет, приоритет: чем больше, тем раньше убираем на узком экране)
+        parts = []   # (text, color, priority: higher is dropped first on a narrow screen)
         if self.draw_mode:
             parts.append((_(" BOX: %s ") % _(DRAW_STYLES[self.draw_style][1]), p["status_acc"], 1))
         if d.has_sel():
@@ -889,7 +889,7 @@ class App:
             parts.pop(worst)
         parts = [(t, a_) for t, a_, _p in parts]
         rw = sum(display_width(t) for t, _x in parts)
-        # левая часть: сообщение или имя файла
+        # left part: message or file name
         lw = W - rw - 1
         if self.msg and lw > 5:
             text, err = self.msg
@@ -929,7 +929,7 @@ class App:
             self.ui.put(y, x + len(num), _(label), p["fkey_label"], w - len(num) - 1)
             self.fkey_x.append((x, x + w, cmd))
 
-    # ================================================================ цикл
+    # ================================================================ main loop
     def loop(self):
         while self.running:
             self.draw()
@@ -940,7 +940,7 @@ class App:
             if self.recording is not None:
                 self._rec_mark = len(self.recording) - 1
             self._dispatch(k)
-            # обрабатываем накопившиеся нажатия без перерисовки - быстро при автоповторе
+            # handle queued key presses without redrawing: fast under key repeat
             for _i in range(200):
                 if not self.running:
                     break
@@ -955,7 +955,7 @@ class App:
             self.msg = None
         try:
             self.handle(k)
-        except Exception as e:  # редактор не должен падать из-за ошибки команды
+        except Exception as e:  # the editor must not crash because a command failed
             self.message(_("Error: %s") % e, error=True)
             if os.environ.get("DED_DEBUG"):
                 raise
@@ -985,7 +985,7 @@ class App:
         if cmd:
             return self.execute(cmd)
         if k.startswith("M-") and len(k) == 3:
-            # Alt+буква открывает меню
+            # Alt+letter opens a menu
             i = self._menu_for_alt(k[2])
             if i is not None:
                 return self.run_menu(i)
@@ -1020,7 +1020,7 @@ class App:
         self.message(_("Key %s is not assigned") % k)
 
     def _vmove(self, n):
-        """Движение вверх/вниз по экранным строкам в режиме переноса."""
+        """Move up/down by screen rows in soft wrap mode."""
         d = self.doc
         pane = self.pane
         tw = self.settings.tab_width
@@ -1072,7 +1072,7 @@ class App:
         if shift:
             d.start_sel(column=alt)
         elif d.has_sel() and base in ("Left", "Right") and not ctrl:
-            # без Shift стрелка схлопывает выделение к своему краю
+            # without Shift an arrow collapses the selection to its own side
             a, b = d.sel_range()
             if not d.colsel:
                 d.clear_sel()
@@ -1083,7 +1083,7 @@ class App:
             d.clear_sel()
         page = max(1, self.pane.h - 1)
         if shift and alt:
-            # колонный блок: курсор может уходить за конец строки
+            # column block: the cursor may go past the end of the line
             if name == "Left":
                 return d.move_virtual(-1)
             if name == "Right":
@@ -1149,7 +1149,7 @@ class App:
             return True
         return False
 
-    # ================================================================ мышь
+    # ================================================================ mouse
     def on_mouse(self):
         try:
             _id, mx, my, _z, bs = curses.getmouse()
@@ -1240,7 +1240,7 @@ class App:
                 return p
         return None
 
-    # ================================================================ меню
+    # ================================================================ menu
     def _build_menus(self):
         return [
             (_("&File"), [
@@ -1350,7 +1350,7 @@ class App:
         ]
 
     def _menu_for_alt(self, ch):
-        """Номер меню для Alt+буква: сначала подсвеченная буква текущего языка, затем английская."""
+        """Menu index for Alt+letter: the highlighted letter of the current language first, then English."""
         for i, (title, _items) in enumerate(self.menus):
             t, hi = parse_hot(title)
             if hi >= 0 and hot_match(ch, t[hi]):
@@ -1392,7 +1392,7 @@ class App:
             a, b = self.menu_x[mi] if mi < len(self.menu_x) else (max(0, self.scr.getmaxyx()[1] - 12), self.scr.getmaxyx()[1])
             self.ui.fill(0, a, b - a, p["menu_sel"])
             self.ui.put_hot(0, a + 1, title, p["menu_sel"], p["menu_sel_hot"])
-            # выпадающее меню
+            # drop-down menu
             rows = []
             for it in items:
                 if it is None:
@@ -1494,7 +1494,7 @@ class App:
                     if hi >= 0 and hot_match(k, t[hi]):
                         return self.execute(it[2])
 
-    # ================================================================ команды
+    # ================================================================ commands
     def execute(self, cmd):
         fn = getattr(self, "cmd_" + cmd, None)
         if fn is None:
@@ -1503,7 +1503,7 @@ class App:
         self.last_cmd = cmd
         return fn()
 
-    # --- файл
+    # --- file
     def cmd_new(self):
         d = Document(Buffer(), self.settings)
         self.docs.append(d)
@@ -1580,7 +1580,7 @@ class App:
         i = self.ui.choose(_("Line endings"), [o[1] for o in opts], cur)
         if i is not None and opts[i][0] != self.doc.buf.eol:
             self.doc.buf.eol = opts[i][0]
-            # отметить документ изменённым
+            # mark the document as modified
             self.doc.buf.saved_id = -1
             self.message(_("Line endings: %s") % opts[i][1].split(" ")[0])
 
@@ -1657,7 +1657,7 @@ class App:
         self.state.session = {"files": files, "active": files.index(cur) if cur in files else 0}
         self.running = False
 
-    # --- правка
+    # --- edit
     def cmd_undo(self):
         if not self.doc.undo():
             self.message(_("Nothing to undo"))
@@ -1669,7 +1669,7 @@ class App:
     def cmd_copy(self):
         d = self.doc
         if not d.has_sel():
-            # без выделения копируем текущую строку
+            # without a selection copy the current line
             text, col = d.line() + "\n", False
         else:
             text, col = d.sel_text()
@@ -1733,7 +1733,7 @@ class App:
             self.message(_("Clipboard is empty"))
             return
         if not col and text.endswith("\n") and text.count("\n") == 1 and not self.doc.has_sel():
-            # вставка целой строки - над текущей, как в классических редакторах
+            # a whole line is pasted above the current one, as in classic editors
             d = self.doc
             d._begin("paste")
             d.buf.insert(d.r, 0, text)
@@ -1828,7 +1828,7 @@ class App:
                         return chars[sel]
                     sel = r * cols + c
 
-    # --- поиск
+    # --- search
     def _pattern(self):
         s = self.search
         try:
@@ -1980,7 +1980,7 @@ class App:
         if not self.doc.match_bracket():
             self.message(_("No matching bracket"))
 
-    # --- блок
+    # --- block
     def cmd_select_word(self):
         self.doc.select_word()
 
@@ -2036,7 +2036,7 @@ class App:
     def cmd_draw_box2(self):
         self.cmd_draw_box(2)
 
-    # --- формат
+    # --- format
     def cmd_format_para(self):
         self.doc.format_paragraph()
 
@@ -2109,7 +2109,7 @@ class App:
     def cmd_toggle_expand(self):
         self._toggle_setting("expand_tabs", "expand_tabs", _("Spaces instead of Tab"))
 
-    # --- вид
+    # --- view
     def _toggle_cfg(self, key):
         self.cfg[key] = not self.cfg[key]
         self._save_cfg()
@@ -2177,7 +2177,7 @@ class App:
     def _save_cfg(self):
         config.save_config(self.cfg)
 
-    # --- окна
+    # --- windows
     def cmd_next_doc(self):
         i = self.docs.index(self.doc) if self.doc in self.docs else 0
         self.show_doc(self.docs[(i + 1) % len(self.docs)])
@@ -2220,19 +2220,19 @@ class App:
         else:
             self.message(_("Screen is not split (Ctrl+\\)"))
 
-    # --- справка
+    # --- help
     def cmd_help(self):
         self.ui.view_text(_("Help - keys (Esc - close)"), help_text(get_language()))
 
-    # ================================================================ фоновые задачи
+    # ================================================================ background tasks
     def on_idle(self):
-        """Раз в секунду, когда ничего не нажимают."""
+        """Once a second while no key is pressed."""
         self._check_external()
         if self.cfg["autosave"] and time.monotonic() - self.last_autosave > 20:
             self.last_autosave = time.monotonic()
             self._autosave_all()
 
-    # --- автосохранение
+    # --- autosave
     def _autosave_dir(self):
         return os.path.join(config.state_dir(), "autosave")
 
@@ -2272,7 +2272,7 @@ class App:
         doc._autosaved = None
 
     def _offer_autosave(self, doc):
-        """Если после сбоя осталась более новая несохранённая копия файла - предложить её."""
+        """If a newer unsaved copy of the file was left after a crash, offer it."""
         base = os.path.join(self._autosave_dir(), self._autosave_id(doc))
         if not os.path.exists(base + ".txt"):
             return
@@ -2331,7 +2331,7 @@ class App:
             self.docs.append(doc)
             self.show_doc(doc)
 
-    # --- сеанс
+    # --- session
     def _restore_session(self):
         sess = self.state.session or {}
         files = [f for f in sess.get("files", []) if isinstance(f, str) and os.path.isfile(f)]
@@ -2343,7 +2343,7 @@ class App:
                 self.show_doc(self.docs[act])
             self.message(_("Session restored: %d file(s)") % len(files))
 
-    # --- изменения файла снаружи
+    # --- file changed outside
     def _check_external(self):
         panes = self.panes if self.split else [self.pane]
         for pane in panes:
@@ -2374,7 +2374,7 @@ class App:
             self.message(_("Reloaded \"%s\": changed on disk") % b.name)
 
     def reload_doc(self, d):
-        """Перечитать файл с диска, не теряя историю отмены."""
+        """Reload the file from disk without losing the undo history."""
         b = d.buf
         tmp = Buffer()
         try:
@@ -2394,7 +2394,7 @@ class App:
         d.set_cursor(*pos)
         return True
 
-    # ================================================================ закладки
+    # ================================================================ bookmarks
     def cmd_toggle_bookmark(self):
         m = self.doc.buf.marks
         r = self.doc.r
@@ -2443,7 +2443,7 @@ class App:
         self.doc.buf.marks.clear()
         self.message(_("Bookmarks cleared"))
 
-    # ================================================================ макросы
+    # ================================================================ macros
     def cmd_macro_record(self):
         if self.recording is None:
             if self.keys.playing:
@@ -2477,7 +2477,7 @@ class App:
         if n:
             self.cmd_macro_play(n)
 
-    # ================================================================ поиск во всех окнах
+    # ================================================================ find in all windows
     def cmd_find_all(self):
         fields = [f for f in self._search_fields() if f["name"] != "backward"]
         r = self.ui.form(_("Find in all windows"), fields)
@@ -2520,7 +2520,7 @@ class App:
             return self.cmd_find_all()
         self._show_find_results()
 
-    # ================================================================ клавиши и настройки
+    # ================================================================ keys and settings
     def cmd_keybindings(self):
         path = config.keys_path()
         if not os.path.exists(path):
@@ -2567,7 +2567,7 @@ class App:
         self._setup_mouse()
         self.message(_("Settings applied"))
 
-    # ================================================================ вид: перенос, подсветка
+    # ================================================================ view: wrap, highlighting
     def cmd_toggle_word_wrap(self):
         self._toggle_cfg("word_wrap")
         for p in self.panes:
@@ -2592,7 +2592,7 @@ class App:
     def cmd_toggle_autosave(self):
         self._toggle_cfg("autosave")
 
-    # ================================================================ орфография
+    # ================================================================ spelling
     def _start_speller(self):
         if self.speller is None:
             langs = [l for l in self.cfg["spell_languages"] if l in ("en", "ru", "fr")] or ["en"]
@@ -2618,7 +2618,7 @@ class App:
         self._start_speller()
 
     def cmd_spell_check(self):
-        """Пройти по ошибкам от курсора с подсказками, как в текстовых процессорах."""
+        """Walk through the mistakes from the cursor with suggestions, as in word processors."""
         self._start_speller()
         sp = self.speller
         if not sp.ready:
@@ -2682,7 +2682,7 @@ class App:
         d.clear_sel()
         self.message(_("Spell check complete"))
 
-    # ================================================================ экспорт и печать
+    # ================================================================ export and print
     def _export(self, ext, title):
         d = self.doc
         base = os.path.splitext(d.buf.path)[0] if d.buf.path else os.path.join(os.getcwd(), "document")
@@ -2764,7 +2764,7 @@ class App:
         self.message(_("Sent to printer"))
 
 
-    # ================================================================ 0.4: забытые удобства
+    # ================================================================ 0.4: forgotten conveniences
     def _autocorrect_on(self, d):
         return (self.cfg["autocorrect"] and d.lang is None and not self.draw_mode
                 and not d.colsel)
@@ -2781,7 +2781,6 @@ class App:
                 with open(path, "w", encoding="utf-8") as f:
                     f.write("# AutoCorrect: one replacement per line, \"wrong=right\".\n"
                             "# Save this file (F2) to apply.\n"
-                            "# Автозамена: по одной на строку, \"ошибка=исправление\".\n"
                             "teh=the\nсдесь=здесь\n")
             except OSError as e:
                 self.ui.message(_("Error"), str(e), error=True)
@@ -2801,7 +2800,7 @@ class App:
         self.doc.buf.close_group()
 
     def cmd_go_back(self):
-        """Shift+F5 как в Word: по кругу к местам последних правок."""
+        """Shift+F5 as in Word: cycle through the places of the latest edits."""
         d = self.doc
         spots = [s for s in d.buf.spots if s[0] < len(d.lines)]
         if not spots:
@@ -2845,7 +2844,7 @@ class App:
         if r == "ins":
             d = self.doc
             if d.has_sel() and d.colsel:
-                # итог колонки - новой строкой под блоком, с той же колонки
+                # the column total goes on a new line below the block, at the same column
                 r1, r2, x1, _x2 = d.col_rect()
                 d.clear_sel()
                 d.set_cursor(r2, len(d.lines[r2]))
@@ -2863,7 +2862,7 @@ class App:
             self.message(_("Copied: %s") % res)
 
     def cmd_calc(self):
-        """Калькулятор: выделенное выражение, «выражение =» перед курсором или ввод."""
+        """Calculator: the selected expression, "expression =" before the cursor, or input."""
         d = self.doc
         if d.has_sel() and not d.colsel:
             expr = d.sel_text()[0]
@@ -2905,7 +2904,7 @@ class App:
         self._offer_result(_("Calculator"), "%s = %s" % (expr.strip(), res), res)
 
     def cmd_complete_word(self):
-        """Дополнить слово словами из открытых документов (как Ctrl+N в Vim, Alt+/ в Emacs)."""
+        """Complete a word from words in open documents (like Ctrl+N in Vim, Alt+/ in Emacs)."""
         d = self.doc
         comp = self._comp
         if (self.prev_cmd == "complete_word" and comp and comp["doc"] is d
@@ -2946,8 +2945,8 @@ class App:
         self.cmd_complete_word()
 
     def _completions(self, d, prefix):
-        """Слова с таким началом: сначала ближайшие к курсору, сначала с тем же регистром.
-        Слово в другом регистре подстраивается под набранное (Bea -> Beautiful)."""
+        """Words with this prefix: nearest to the cursor first, same case first.
+        A word in another case is adapted to what was typed (Bea -> Beautiful)."""
         import re
         rx = re.compile(r"(?<!\w)" + re.escape(prefix) + r"\w+", re.IGNORECASE)
         found = []
@@ -2963,7 +2962,7 @@ class App:
         r = d.r
         here = d.lines[r]
         found.extend(m.group(0) for m in reversed(list(rx.finditer(here[:d.c - len(prefix)]))))
-        # ближайшие строки сначала: вверх, затем вниз, затем другие окна
+        # nearest lines first: up, then down, then other windows
         if not scan(d.lines[r - 1::-1] if r else []):
             found.extend(m.group(0) for m in rx.finditer(here[d.c:]))
             if not scan(d.lines[r + 1:]):
@@ -3097,7 +3096,7 @@ def main(argv=None):
         sys.stderr.write(_("ded: a terminal is required\n"))
         sys.exit(1)
     App(args).run()
-    # всё сохранено; не тратим время на поштучное освобождение миллионов строк при выходе
+    # everything is saved; skip freeing millions of lines one by one at exit
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(0)

@@ -1,4 +1,4 @@
-"""Элементы интерфейса: рамки, поля ввода, диалоги, списки, выбор файла."""
+"""UI elements: frames, input fields, dialogs, lists, file chooser."""
 
 import curses
 import os
@@ -10,7 +10,7 @@ from .textutil import display_width, char_width, to_latin, to_cyrillic
 
 
 def clip(s, w):
-    """Обрезать строку по экранной ширине w."""
+    """Cut a string to the screen width w."""
     out = []
     cur = 0
     for ch in s:
@@ -23,7 +23,7 @@ def clip(s, w):
 
 
 def clip_left(s, w):
-    """Обрезать начало строки, оставив последние w колонок (с многоточием)."""
+    """Cut the start of a string, keeping the last w columns (with an ellipsis)."""
     if display_width(s) <= w:
         return s
     out = []
@@ -38,7 +38,7 @@ def clip_left(s, w):
 
 
 def hot_match(key, hot):
-    """Совпадает ли нажатая клавиша с «горячей» буквой (в любой раскладке)."""
+    """Does the pressed key match the hotkey letter (in any keyboard layout)?"""
     if not isinstance(key, str) or len(key) != 1 or not hot:
         return False
     k = key.lower()
@@ -47,7 +47,7 @@ def hot_match(key, hot):
 
 
 def parse_hot(label):
-    """'&Файл' -> ('Файл', 0)."""
+    """'&File' -> ('File', 0)."""
     i = label.find("&")
     if i < 0:
         return label, -1
@@ -69,7 +69,7 @@ class UI:
     def size(self):
         return self.scr.getmaxyx()
 
-    # ---------------------------------------------------------- рисование
+    # ---------------------------------------------------------- drawing
     def put(self, y, x, s, attr=0, w=None):
         h, W = self.size()
         if y < 0 or y >= h or x >= W:
@@ -182,7 +182,7 @@ class UI:
                 pass
         self.scr.refresh()
 
-    # ---------------------------------------------------------- диалоги
+    # ---------------------------------------------------------- dialogs
     def message(self, title, text, error=False):
         lines = []
         for para in text.split("\n"):
@@ -214,13 +214,13 @@ class UI:
                               curses.BUTTON1_RELEASED))
 
     def confirm(self, title, text, buttons=None, default=0, cancel=None):
-        """Вопрос с кнопками. Вернуть значение выбранной кнопки или cancel."""
+        """Question with buttons. Return the value of the chosen button or cancel."""
         if buttons is None:
             buttons = ((_("&Yes"), True), (_("&No"), False))
         sel = default
         while True:
             H, W = self.size()
-            # на узком экране текст переносится уже, а кнопки становятся компактнее
+            # on a narrow screen the text wraps narrower and the buttons get more compact
             lines = []
             for para in text.split("\n"):
                 lines.extend(_wrap(para, max(10, min(60, W - 8))) or [""])
@@ -230,7 +230,7 @@ class UI:
                     labels, gap, off = ["[ " + t + " ]" for t, _h in names], 2, 2
                 elif style == "tight":
                     labels, gap, off = ["[" + t + "]" for t, _h in names], 1, 1
-                else:   # только подчёркнутые буквы
+                else:   # underlined letters only
                     labels = ["[" + (t[hi] if hi >= 0 else t[:1]) + "]" for t, hi in names]
                     gap, off = 1, 1
                 bw = sum(len(l) for l in labels) + gap * (len(labels) - 1)
@@ -241,7 +241,7 @@ class UI:
             h = len(lines) + 4
             self.background()
             y, x, h, w = self.centered_box(h, w)
-            rows = h - 4 if h >= len(lines) + 4 else max(0, h - 3)   # без пустой строки, если тесно
+            rows = h - 4 if h >= len(lines) + 4 else max(0, h - 3)   # no empty line when space is tight
             self.frame(y, x, h, w, title)
             for i, l in enumerate(lines[:rows]):
                 self.put(y + 1 + i, x + 3, l, self.pal["dialog"], w - 6)
@@ -279,7 +279,7 @@ class UI:
                             return buttons[i][1]
             elif isinstance(k, str) and len(k) == 1:
                 kl = k.lower()
-                # сначала буква кнопки как есть (Д, Н, О...), затем латинский смысловой псевдоним
+                # first the button letter as is (Д, Н, О...), then the Latin mnemonic alias
                 for b in buttons:
                     t, hi = parse_hot(b[0])
                     if hi >= 0 and kl == t[hi].lower():
@@ -290,7 +290,7 @@ class UI:
                         return b[1]
 
     def choose(self, title, items, selected=0, width=None, hint=None, filterable=False):
-        """Выбор из списка. items: строки или (строка, роль). Вернуть индекс или None."""
+        """Choose from a list. items: strings or (string, role). Return the index or None."""
         query = ""
         top = 0
         sel = max(0, min(selected, len(items) - 1))
@@ -393,7 +393,7 @@ class UI:
                 if filterable:
                     query += k
                     continue
-                # переход по первой букве
+                # jump by first letter
                 for step in range(1, len(vis) + 1):
                     j = (idx + step) % len(vis)
                     t = texts[vis[j]].strip()
@@ -412,12 +412,12 @@ class UI:
             self.put(y + i, x, "█" if pos <= i < pos + thumb else "░", a)
 
     def form(self, title, fields, width=60):
-        """Форма с полями ввода и флажками.
+        """Form with input fields and check boxes.
 
-        fields: список словарей:
+        fields: list of dicts:
           {"type": "edit", "name", "label", "value", "history": [..]}
-          {"type": "check", "name", "label" (с &), "value": bool}
-        Вернуть словарь значений или None.
+          {"type": "check", "name", "label" (with &), "value": bool}
+        Return a dict of values or None.
         """
         edits = []
         for f in fields:
@@ -541,7 +541,7 @@ class UI:
                     top += 3
 
     def file_dialog(self, title, start_dir=None, name="", must_exist=True):
-        """Диалог выбора файла. Вернуть путь или None."""
+        """File chooser dialog. Return a path or None."""
         cwd = os.path.abspath(start_dir or os.getcwd())
         edit = LineEdit(name)
         edit.fresh = False
@@ -556,7 +556,7 @@ class UI:
             q = edit.text if "/" not in edit.text and os.sep not in edit.text else ""
             vis = [e for e in entries if not q or e[0] == ".." or q.lower() in e[0].lower()] if q != filter_text or True else entries
             if q and len(vis) > 1:
-                # первое совпадение по началу имени
+                # first match by the start of the name
                 for i, e in enumerate(vis):
                     if e[0].lower().startswith(q.lower()):
                         if filter_text != q:
@@ -615,7 +615,7 @@ class UI:
                         entries = None
                         continue
                     if must_exist and not os.path.exists(path):
-                        # может быть, это новый файл - пусть решает редактор
+                        # maybe it is a new file; let the editor decide
                         return os.path.abspath(path)
                     return os.path.abspath(path)
                 if not vis:
@@ -685,7 +685,7 @@ class UI:
 
 
 class LineEdit:
-    """Однострочное поле ввода с историей."""
+    """Single-line input field with history."""
 
     def __init__(self, text="", history=None):
         self.text = text
@@ -693,7 +693,7 @@ class LineEdit:
         self.scroll = 0
         self.history = list(history or [])
         self.hidx = -1
-        self.fresh = bool(text)   # первый ввод заменяет текст
+        self.fresh = bool(text)   # the first keystroke replaces the text
 
     def set(self, text):
         self.text = text
@@ -764,14 +764,14 @@ class LineEdit:
         return True
 
     def draw(self, ui, y, x, w, attr, focused):
-        """Нарисовать поле; вернуть позицию курсора."""
+        """Draw the field; return the cursor position."""
         ui.fill(y, x, w, attr)
         cx = display_width(self.text[: self.pos])
         if cx - self.scroll >= w - 1:
             self.scroll = cx - w + 2
         if cx < self.scroll:
             self.scroll = max(0, cx - 4)
-        # вырезаем видимую часть
+        # cut out the visible part
         out = []
         cur = 0
         for ch in self.text:
@@ -786,7 +786,7 @@ class LineEdit:
         return (y, x + cx - self.scroll)
 
 
-# латинские «смысловые» клавиши для кнопок (y = да, n = нет …) на любом языке интерфейса
+# Latin mnemonic keys for buttons (y = yes, n = no ...) in any interface language
 _ALIASES = {"да": "y", "нет": "n", "отмена": "c", "все": "a", "стоп": "q",
             "заменить": "r", "дописать": "a", "подтверждать": "p", "по": "l",
             "oui": "y", "non": "n", "annuler": "c", "tout": "a", "arrêt": "q", "remplacer": "r",

@@ -1,7 +1,7 @@
-"""Автозамена при наборе, как в Word: тире, «ёлочки», опечатки, заглавная буква.
+"""AutoCorrect while typing, as in Word: dashes, «guillemets», typos, capital letters.
 
-Модуль не зависит от curses. Каждая замена - отдельный шаг отмены, поэтому
-Ctrl+Z сразу после замены возвращает то, что было набрано.
+The module does not depend on curses. Each correction is a separate undo step, so
+Ctrl+Z right after a correction brings back what was typed.
 """
 
 import os
@@ -21,7 +21,7 @@ TYPOS = {
     "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't",
     "wasnt": "wasn't", "couldnt": "couldn't", "shouldnt": "shouldn't",
     "wouldnt": "wouldn't", "havent": "haven't", "i": "I",
-    # Русский
+    # Russian
     "сдесь": "здесь", "извените": "извините", "вообщем": "в общем",
     "вобщем": "в общем", "впринципе": "в принципе", "зделать": "сделать",
     "зделал": "сделал", "чуствовать": "чувствовать", "чуство": "чувство",
@@ -36,7 +36,7 @@ TYPOS = {
     "dévelopement": "développement",
 }
 
-# сокращения, после точки которых предложение не начинается
+# abbreviations whose period does not end a sentence
 ABBREV = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "st", "fig", "cf",
           "т.е", "т.д", "т.п", "т.к", "т.н", "г", "гг", "др", "см", "стр", "им", "ул",
           "д", "тыс", "млн", "млрд", "руб", "коп", "и.о", "пр", "проф", "акад",
@@ -52,7 +52,7 @@ def user_file():
 
 
 def load_user_table(path=None):
-    """Строки «ошибка=исправление» (или через табуляцию) из autocorrect.txt."""
+    """Lines "typo=correction" (or tab separated) from autocorrect.txt."""
     table = {}
     try:
         with open(path or user_file(), encoding="utf-8") as f:
@@ -79,10 +79,10 @@ class AutoCorrect:
         if extra:
             self.table.update(extra)
 
-    # ------------------------------------------------------------ правка
+    # ------------------------------------------------------------ editing
     @staticmethod
     def _replace(doc, c1, c2, text):
-        """Заменить [c1, c2) в текущей строке отдельным шагом отмены."""
+        """Replace [c1, c2) in the current line as a separate undo step."""
         r = doc.r
         doc.buf.close_group()
         doc._begin("autocorrect")
@@ -93,9 +93,9 @@ class AutoCorrect:
         doc._end()
         doc.buf.close_group()
 
-    # ------------------------------------------------------------ язык
+    # ------------------------------------------------------------ language
     def _cyrillic_context(self, doc):
-        """Последняя буква перед курсором (в этой и двух предыдущих строках) кириллическая?"""
+        """Is the last letter before the cursor (in this and the two previous lines) Cyrillic?"""
         r, c = doc.r, doc.c
         texts = [doc.lines[r][:c]] + [doc.lines[i] for i in range(r - 1, max(-1, r - 3), -1)]
         for t in texts:
@@ -107,9 +107,9 @@ class AutoCorrect:
     def _guillemets(self, doc):
         return self._cyrillic_context(doc) or self.ui_lang == "fr"
 
-    # ------------------------------------------------------------ события
+    # ------------------------------------------------------------ events
     def capitalize(self, doc, ch):
-        """Вернуть символ, который надо набрать: заглавный в начале предложения."""
+        """Return the character to type: a capital at the start of a sentence."""
         if not (ch.isalpha() and ch.islower()):
             return ch
         line = doc.line()
@@ -137,7 +137,7 @@ class AutoCorrect:
         return ch.upper()
 
     def after_type(self, doc, ch):
-        """Вызывается после набора символа ch (курсор стоит сразу за ним)."""
+        """Called after the character ch is typed (the cursor is right after it)."""
         c = doc.c
         line = doc.line()
         if c == 0 or line[c - 1] != ch:
@@ -174,7 +174,7 @@ class AutoCorrect:
         return False
 
     def fix_word(self, doc, end):
-        """Исправить слово, заканчивающееся в колонке end текущей строки."""
+        """Correct the word that ends at column end of the current line."""
         line = doc.line()
         s = end
         while s > 0 and is_word(line[s - 1]) and line[s - 1] != "_":

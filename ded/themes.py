@@ -1,8 +1,8 @@
-"""Цветовые темы. Цвета заданы в палитре xterm-256 и сводятся к 8 цветам при необходимости."""
+"""Color themes. Colors are given in the xterm-256 palette and reduced to 8 colors when needed."""
 
 import curses
 
-# роль -> (цвет текста, цвет фона, атрибуты). -1 = цвет терминала по умолчанию
+# role -> (foreground, background, attributes). -1 = terminal default color
 THEMES = {
     "modern": {
         "title": "Modern dark",
@@ -137,7 +137,7 @@ def _rgb256(n):
 
 
 def to8(n, is_bg):
-    """Свести цвет 256-палитры к 8 базовым. Возвращает (цвет, жирный)."""
+    """Reduce a 256-palette color to the 8 basic ones. Returns (color, bold)."""
     if n < 0:
         return n, False
     if n < 8:
@@ -164,7 +164,7 @@ def to8(n, is_bg):
 
 
 _R, _B, _U = curses.A_REVERSE, curses.A_BOLD, curses.A_UNDERLINE
-# чёрно-белый терминал: инверсия для панелей и выделения, жирный для акцентов
+# monochrome terminal: reverse video for panels and selection, bold for accents
 MONO = {
     "curline": 0, "linenum_cur": _B, "special": _B, "special_cur": _B,
     "menu": _R, "menu_hot": _R | _B | _U, "menu_sel": 0, "menu_sel_hot": _B | _U, "menu_dis": _R,
@@ -213,7 +213,7 @@ class Palette:
             else:
                 attr = MONO.get(role, 0)
             self.attrs[role] = attr
-        # подсветка синтаксиса: цвет текста роли на фоне обычной и текущей строки
+        # syntax highlighting: the role's text color on the normal and current line background
         for role, (fg, flags) in theme.get("syntax", {}).items():
             for suffix, base in (("", "text"), ("_cur", "curline")):
                 attr = 0

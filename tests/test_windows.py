@@ -1,4 +1,4 @@
-"""Проверка в настоящей консоли Windows (ConPTY через pywinpty). На других системах пропускается."""
+"""Checks in a real Windows console (ConPTY via pywinpty). Skipped on other systems."""
 
 import os
 import sys
@@ -85,11 +85,11 @@ def test_windows_console_session(wterm, tmp_path):
     t = wterm(f)
     t.wait_for("File")
     t.wait_for("Строка")
-    t.keys("\x1b[F", " Привет", wait=0.5)          # End, затем русский текст
+    t.keys("\x1b[F", " Привет", wait=0.5)          # End, then Russian text
     t.wait_for("Строка Привет")
     t.keys("\x1bOQ")                               # F2
     t.wait_for("Saved")
-    t.keys("\x1b[21~")                             # F10 - меню
+    t.keys("\x1b[21~")                             # F10: menu
     t.wait_for("New")
     t.keys("\x1b", "\x1b")
     t.keys("\x1bx")                                # Alt+X
@@ -104,11 +104,11 @@ def test_windows_features(wterm, tmp_path):
     f = tmp_path / "f.txt"
     t = wterm(f)
     t.wait_for("File")
-    t.keys("beautiful bea", "\x1b[1;3C")          # Alt+→ - дополнение слова
+    t.keys("beautiful bea", "\x1b[1;3C")          # Alt+→: word completion
     t.wait_for("Beautiful beautiful")
-    t.keys("\r12*3+4 =", "\x1b[20;5~")            # Ctrl+F9 - калькулятор
+    t.keys("\r12*3+4 =", "\x1b[20;5~")            # Ctrl+F9: calculator
     t.wait_for("12*3+4 = 40")
-    t.keys("\r", 'teh "x" -- ok', "\x13")         # автозамена, Ctrl+S
+    t.keys("\r", 'teh "x" -- ok', "\x13")         # AutoCorrect, Ctrl+S
     t.wait_for("Saved")
     saved = f.read_text(encoding="utf-8", errors="backslashreplace")
     print("=== saved:", ascii(saved))

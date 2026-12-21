@@ -1,11 +1,11 @@
-"""Простая построчная подсветка синтаксиса на регулярных выражениях."""
+"""Simple line-by-line syntax highlighting with regular expressions."""
 
 import os
 import re
 from functools import lru_cache
 
-# роли: kw - ключевые слова, type - встроенные, str - строки, com - комментарии,
-# num - числа, key - ключи/атрибуты, tag - теги/секции/заголовки, op - особое (декораторы, переменные)
+# roles: kw keywords, type built-ins, str strings, com comments,
+# num numbers, key keys/attributes, tag tags/sections/headings, op special (decorators, variables)
 
 _NUM = r"\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\d[\d_]*\.?\d*(?:[eE][+-]?\d+)?)\b"
 _DQ = r'"(?:[^"\\]|\\.)*"?'
@@ -158,7 +158,7 @@ def detect(path, first_line=""):
 
 @lru_cache(maxsize=8192)
 def highlight(line, lang):
-    """Кортеж (начало, конец, роль) для строки."""
+    """Tuple of (start, end, role) for a line."""
     if not lang or not line or len(line) > 5000:
         return ()
     out = []

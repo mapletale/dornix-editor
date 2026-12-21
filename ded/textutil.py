@@ -1,4 +1,4 @@
-"""Утилиты для работы с текстом: ширина символов, колонки, слова, перенос."""
+"""Text utilities: character width, columns, words, wrapping."""
 
 import re
 import unicodedata
@@ -7,17 +7,17 @@ from functools import lru_cache
 
 @lru_cache(maxsize=65536)
 def char_width(ch):
-    """Ширина символа в ячейках терминала (без учёта табуляции)."""
+    """Width of a character in terminal cells (tabs not counted)."""
     o = ord(ch)
     if o < 32 or o == 127:
-        return 2  # показываем как ^X
+        return 2  # shown as ^X
     if o < 0x300:
         return 1
     if unicodedata.combining(ch):
         return 0
     cat = unicodedata.category(ch)
     if cat == "Cn":
-        return 1    # неназначенный символ: старые версии Python считают по-разному
+        return 1    # unassigned character: old Python versions disagree on its width
     if cat in ("Mn", "Me") or (cat == "Cf" and o != 0xAD):
         return 0
     if unicodedata.east_asian_width(ch) in ("W", "F"):
@@ -29,8 +29,8 @@ def ctrl_repr(ch):
     return "^" + chr(ord(ch) ^ 0x40)
 
 
-# символы, которые точно занимают одну ячейку: ASCII, латиница, кириллица, греческий,
-# пунктуация, стрелки, математика, псевдографика
+# characters that surely take one cell: ASCII, Latin, Cyrillic, Greek,
+# punctuation, arrows, math, line art
 _NARROW_RE = re.compile("[\x20-\x7e\u00a0-\u02ff\u0370-\u0482\u048a-\u052f"
                         "\u1e00-\u1fbc\u2010-\u2027\u2030-\u205e\u20a0-\u20bf"
                         "\u2100-\u22ff\u2500-\u25fc]*")
@@ -54,8 +54,8 @@ def _remember_narrow(line, v):
 
 
 def note_edit(old, new, piece=""):
-    """Правка длинной строки: если старая была «узкой» и вставлен узкий текст,
-    новая тоже узкая - не перепроверяем миллионы символов на каждое нажатие."""
+    """Edit of a long line: if the old one was "narrow" and narrow text was inserted,
+    the new one is narrow too; no need to recheck millions of characters on every key."""
     if len(new) > 256 and _narrow_cache.get(old) and (
             not piece or piece.isascii() and piece.isprintable()
             or _NARROW_RE.fullmatch(piece) is not None):
@@ -63,7 +63,7 @@ def note_edit(old, new, piece=""):
 
 
 def _simple(line):
-    """Каждый символ строки занимает ровно одну ячейку (индекс == колонка)."""
+    """Every character of the line takes exactly one cell (index == column)."""
     if line.isascii():
         return line.isprintable()
     if len(line) > 256:
@@ -72,7 +72,7 @@ def _simple(line):
 
 
 def col_to_x(line, col, tabw):
-    """Индекс символа -> экранная колонка."""
+    """Character index -> screen column."""
     if _simple(line):
         return col
     x = 0
@@ -85,7 +85,7 @@ def col_to_x(line, col, tabw):
 
 
 def x_to_col(line, x, tabw):
-    """Экранная колонка -> индекс символа, покрывающего эту колонку."""
+    """Screen column -> index of the character covering that column."""
     if x <= 0:
         return 0
     if _simple(line):
@@ -94,7 +94,7 @@ def x_to_col(line, x, tabw):
     for i, ch in enumerate(line):
         w = tabw - (cx % tabw) if ch == "\t" else char_width(ch)
         if cx + w > x:
-            # символ нулевой ширины прилипает к предыдущему
+            # a zero-width character sticks to the previous one
             return i
         cx += w
     return len(line)
@@ -105,7 +105,7 @@ def display_width(s, tabw=8):
 
 
 def cells(line, tabw, show_ws=False):
-    """Итератор (индекс, x, ширина, текст для вывода, особый)."""
+    """Iterator of (index, x, width, text to draw, special)."""
     x = 0
     for i, ch in enumerate(line):
         if ch == "\t":
@@ -127,7 +127,7 @@ def cells(line, tabw, show_ws=False):
 
 
 def cells_from(line, start, x0, tabw, show_ws=False):
-    """Как cells(), но начиная с символа start, у которого экранная колонка x0."""
+    """Like cells(), but starting at character start whose screen column is x0."""
     x = x0
     for i in range(start, len(line)):
         ch = line[i]
@@ -150,12 +150,12 @@ def cells_from(line, start, x0, tabw, show_ws=False):
 
 @lru_cache(maxsize=8192)
 def wrap_points(line, width, tabw):
-    """Индексы начала экранных строк при переносе строки по ширине width (по словам)."""
+    """Indexes where screen rows start when the line is wrapped at width (by words)."""
     width = max(2, width)
     if len(line) <= width and _simple(line):
         return (0,)
     if len(line) > 50000 and _simple(line):
-        # гигантская строка: режем ровно по ширине, по словам слишком долго
+        # huge line: cut exactly at the width, wrapping by words is too slow
         return tuple(range(0, len(line), width))
     starts = [0]
     seg_start = 0
@@ -211,7 +211,7 @@ def word_right(line, col):
 
 
 def word_bounds(line, col):
-    """Границы слова под курсором (или пустой диапазон)."""
+    """Bounds of the word under the cursor (or an empty range)."""
     n = len(line)
     s = e = min(col, n)
     if s < n and is_word(line[s]) or s > 0 and is_word(line[s - 1]):
@@ -227,7 +227,7 @@ def leading_ws(line):
 
 
 def justify_words(words, width, indent=""):
-    """Растянуть слова по ширине."""
+    """Stretch words to the width."""
     if len(words) < 2:
         return indent + " ".join(words)
     total = sum(display_width(w) for w in words) + display_width(indent)
@@ -245,7 +245,7 @@ def justify_words(words, width, indent=""):
 
 
 def wrap_words(words, width, first_indent="", rest_indent="", justify=False):
-    """Разбить слова на строки шириной не более width."""
+    """Split words into lines no wider than width."""
     lines = []
     cur = []
     indent = first_indent
@@ -272,7 +272,7 @@ def wrap_words(words, width, first_indent="", rest_indent="", justify=False):
     return out
 
 
-# Соответствие раскладок ЙЦУКЕН <-> QWERTY (по физическим клавишам)
+# JCUKEN <-> QWERTY layout mapping (by physical keys)
 _RU = "ёйцукенгшщзхъфывапролджэячсмитьбю.ЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,"
 _EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>?"
 RU2EN = dict(zip(_RU, _EN))

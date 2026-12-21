@@ -1,4 +1,4 @@
-"""Перевод интерфейса. Исходные строки на английском; русский и французский — таблицы."""
+"""Interface translation. Source strings are English; Russian and French are tables."""
 
 LANGUAGES = [("en", "English"), ("ru", "Русский"), ("fr", "Français")]
 
@@ -15,14 +15,14 @@ def get_language():
 
 
 def _(s):
-    """Перевести строку на текущий язык."""
+    """Translate a string into the current language."""
     if _lang == "en":
         return s
     return _TABLES[_lang].get(s, s)
 
 
 def N_(s):
-    """Пометить строку для перевода (переводится позже, при показе)."""
+    """Mark a string for translation (translated later, when shown)."""
     return s
 
 

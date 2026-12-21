@@ -1,4 +1,4 @@
-"""Шестнадцатеричный просмотр файлов (как F3 в Norton/Far). Только чтение."""
+"""Hex view of files (like F3 in Norton/Far). Read only."""
 
 import os
 import re
@@ -7,7 +7,7 @@ from .i18n import _
 
 
 class Source:
-    """Байты из файла (читаются кусками, файл может быть огромным) или из памяти."""
+    """Bytes from a file (read in chunks, the file may be huge) or from memory."""
 
     def __init__(self, path=None, data=None):
         self.path = path
@@ -26,7 +26,7 @@ class Source:
             self.f.close()
 
     def find(self, needle, start):
-        """Смещение первого вхождения needle начиная со start, или -1."""
+        """Offset of the first occurrence of needle from start, or -1."""
         if not needle:
             return -1
         if self.f is None:
@@ -43,7 +43,7 @@ class Source:
 
 
 def parse_needle(text):
-    """«DE AD BE EF» или «0xDEADBEEF» -> байты; иначе текст в UTF-8."""
+    """Parse "DE AD BE EF" or "0xDEADBEEF" into bytes; anything else is UTF-8 text."""
     t = text.strip()
     h = t[2:] if t.lower().startswith("0x") else t
     if re.fullmatch(r"(?:[0-9a-fA-F]{2}\s*)+", h) and (" " in h or t.lower().startswith("0x")):
@@ -74,7 +74,7 @@ def ascii_char(b):
 
 
 def format_row(off, data, width):
-    """Строка дампа: смещение, байты, текст."""
+    """Dump line: offset, bytes, text."""
     hx = []
     for i in range(width):
         if i and i % 8 == 0:
@@ -97,8 +97,8 @@ class HexView:
         self.ui = ui
         self.title = title
         self.src = source
-        self.top = 0          # смещение первой строки
-        self.hl = None        # (начало, длина) подсветки найденного
+        self.top = 0          # offset of the first line
+        self.hl = None        # (start, length) of the highlighted match
         self.needle = None
 
     def _width(self, W):

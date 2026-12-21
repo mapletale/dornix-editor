@@ -2,151 +2,159 @@
 
 [![tests](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml/badge.svg)](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml)
 
-Быстрый текстовый редактор для терминала: меню по F10, строка функциональных
-клавиш, блоки (в том числе прямоугольные), рисование рамок псевдографикой,
-форматирование абзацев, проверка орфографии, подсветка синтаксиса, макросы,
-закладки, несколько окон и честная кириллица в любой кодировке.
-Написан на Python (curses); единственная зависимость — spylls (Hunspell на чистом Python).
+A fast text editor for the terminal: an F10 menu, a function key bar, stream and
+rectangular blocks, box drawing with line-art characters, paragraph formatting,
+spell checking, syntax highlighting, macros, bookmarks, multiple windows and proper
+Cyrillic and Unicode support in any encoding.
+Written in Python (curses); the only dependency is spylls (Hunspell in pure Python).
 
-## Установка
+## Installation
 
 ```sh
 pipx install git+https://github.com/mapletale/dornix-editor.git
-# или
+# or
 pip install --user git+https://github.com/mapletale/dornix-editor.git
-# или из склонированной папки
+# or from a cloned checkout
 pip install .
 ```
 
-После установки редактор запускается командой `ded`:
+To update to the latest version:
 
 ```sh
-ded                      # пустой документ
-ded письмо.txt           # открыть (или создать) файл
-ded a.txt b.txt          # несколько окон
-ded отчёт.txt +120       # сразу на 120-ю строку (или отчёт.txt:120)
-ded -e cp866 old.txt     # принудительно указать кодировку
+pipx install --force git+https://github.com/mapletale/dornix-editor.git
+# or
+pip install --user -U git+https://github.com/mapletale/dornix-editor.git
 ```
 
-Нужен Python 3.8+. На Windows автоматически ставится `windows-curses`.
+After installation the editor is started with the `ded` command:
 
-## Где работает
+```sh
+ded                      # empty document
+ded letter.txt           # open (or create) a file
+ded a.txt b.txt          # several windows
+ded report.txt +120      # jump straight to line 120 (or report.txt:120)
+ded -e cp866 old.txt     # force an encoding
+```
 
-Каждое изменение автоматически проверяется на GitHub (вкладка Actions) на Linux, macOS и
-Windows с Python 3.8–3.13, в том числе в настоящем псевдотерминале и в настоящей консоли Windows.
+Requires Python 3.8+. On Windows, `windows-curses` is installed automatically.
 
-- **Linux** — любой терминал: GNOME Terminal, Konsole, xterm, tmux, screen, консоль Linux, по ssh.
-- **macOS** — Terminal и iTerm2. Чтобы Alt-сочетания работали, включите «Option как Meta»
-  (Terminal → Настройки → Профили → Клавиатура).
-- **Windows** — Windows Terminal и обычная консоль. Буфер обмена — системный. В консоли Windows
-  нет сочетаний Alt+= и Alt+/, поэтому калькулятор есть ещё на Ctrl+F9, а дополнение слова —
-  на Alt+→. Ctrl+Shift+стрелки и Alt+Shift+стрелки (колонный блок) поддержаны, но на живой
-  клавиатуре Windows пока не проверялись — если что-то не так, напишите.
+## Where it runs
 
-## Что умеет
+Every change is tested automatically on GitHub (the Actions tab) on Linux, macOS and
+Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a real Windows console.
 
-- **Языки интерфейса**: английский по умолчанию, русский и французский — в меню
-  View → Language (Вид → Язык). Выбор запоминается.
-- **Курсор**: по умолчанию прямоугольный (блок, не мигает). Форму можно сменить в
-  View → Cursor shape: мигающий блок, подчёркивание, черта или как в терминале.
-  В консоли Linux тоже работает.
-- **Одинаковый вид везде**: рамки и значки только из набора символов, который есть в любом
-  терминале и шрифте (как в CP437/DOS), поэтому окно выглядит одинаково в xterm, GNOME,
-  Konsole, Windows Terminal, macOS и в консоли Linux. На узком экране меню, строка состояния
-  и выпадающие списки ужимаются, а не ломаются; без цветов работает в инверсии.
+- **Linux**: any terminal: GNOME Terminal, Konsole, xterm, tmux, screen, the Linux console, over ssh.
+- **macOS**: Terminal and iTerm2. For Alt shortcuts to work, enable "Use Option as Meta key"
+  (Terminal → Settings → Profiles → Keyboard).
+- **Windows**: Windows Terminal and the classic console. The system clipboard is used. The Windows
+  console cannot send Alt+= and Alt+/, so the calculator is also on Ctrl+F9 and word completion
+  on Alt+→. Ctrl+Shift+arrows and Alt+Shift+arrows (column block) are supported but have not yet
+  been tried on a physical Windows keyboard; please report any problems.
 
-- **Меню** (F10 или Alt+буква в любой раскладке) и строка подсказок F1…F10, как в «Лексиконе».
-- **Кириллица и Юникод**: ввод русских букв, широкие символы (китайский, японский), диакритика.
-  Если в системе не настроена UTF-8 локаль, редактор включает её сам — без кракозябр.
-- **Кодировки**: UTF-8, UTF-8 с BOM, Windows-1251, KOI8-R, CP866 (DOS), UTF-16, ISO-8859-5
-  определяются автоматически и сохраняются как были; можно перечитать или сохранить в другой.
-  Концы строк LF/CRLF сохраняются.
-- **Блоки**: Shift+стрелки — обычный, Alt+Shift+стрелки — прямоугольный (колонный),
-  копирование/вырезание/вставка, сдвиг Tab/Shift+Tab, смена регистра, сортировка,
-  запись блока в файл и вставка файла.
-- **Рамки псевдографикой** (F4): стрелки рисуют одинарной или двойной линией, пересечения
-  (┼ ╬ ╪ ╫ …) собираются сами, есть ластик. Ctrl+B — рамка вокруг выделенного прямоугольника.
-  Ctrl+T — таблица символов (псевдографика, « » № — и т.д.).
-- **Форматирование**: абзац под правую границу (F9), по ширине (Shift+F9), выравнивание
-  строк влево/по центру/вправо/по ширине, автоперенос при вводе, автоотступ.
-- **Поиск и замена**: регистр, целые слова, регулярные выражения, назад, замена
-  с подтверждением или все сразу, история запросов.
-- **Окна**: сколько угодно файлов (Alt+1…9, F6, список Alt+0), разделение экрана пополам (Ctrl+\\).
-- **Отмена/повтор** без ограничений в пределах сеанса, отмена по словам.
-- **Мышь**: установка курсора, выделение протяжкой, двойной щелчок по слову, колесо, клики по меню.
-- **Буфер обмена системы** (wl-copy, xclip, xsel, pbcopy, а по ssh — OSC 52) и вставка из терминала
-  без «лесенки» отступов (bracketed paste).
-- **Надёжность**: сохранение через временный файл (не теряет данные при сбое), права файла
-  сохраняются, по желанию резервная копия `файл~`; при аварии несохранённый текст пишется в
-  `файл.ded-recover`. Запоминаются последние файлы и позиция курсора в каждом.
-- **Орфография** (русский, английский, французский): ошибки подчёркиваются прямо при вводе,
-  Ctrl+F7 проходит по ним с вариантами исправления, «пропустить все» и личным словарём.
-  Словари Hunspell встроены; если в системе стоят словари LibreOffice/hunspell — берутся они.
-- **Подсветка синтаксиса**: Python, C/C++/C#/Java/JS/TS/Go/Rust/PHP, Shell, JSON, YAML,
-  INI/TOML, Markdown, HTML/XML, SQL — по расширению или первой строке `#!`.
-- **Перенос строк по ширине окна** (Alt+Z): длинные абзацы видны целиком, сам файл не меняется.
-- **Макросы**: Alt+M — начать/закончить запись, Alt+P — воспроизвести (или N раз из меню).
-- **Закладки**: Ctrl+F2 — поставить/снять, Alt+PgDn/Alt+PgUp — переход, список закладок
-  по всем окнам. Закладки запоминаются вместе с файлом.
-- **Поиск во всех окнах** со списком результатов.
-- **Экспорт** в HTML, RTF, DOCX, PDF (PDF — если установлен LibreOffice) и **печать** (Ctrl+P, через CUPS).
-- **Сеанс и автосохранение**: при запуске без аргументов открываются файлы прошлого сеанса;
-  несохранённый текст каждые 20 секунд сохраняется в резервную копию и после сбоя предлагается назад.
-- **Изменение файла снаружи**: если файл поменяла другая программа, он перечитывается
-  (или ded спрашивает, если у вас есть несохранённые правки).
-- **Свои сочетания клавиш**: Сервис → Сочетания клавиш открывает `keys.json`, после сохранения
-  (F2) новые клавиши работают сразу.
-- **О программе**: версия и сведения о системе (ОС, ядро, процессор, память, терминал, локаль).
-- **Автозамена при вводе**, как в Word: `--` и ` - ` превращаются в тире, кавычки — в «ёлочки»
-  (в английском тексте — в “лапки”), частые опечатки исправляются (сдесь → здесь, teh → the),
-  предложение начинается с заглавной. Ctrl+Z сразу после замены возвращает как было.
-  Работает только в обычном тексте (не в коде); свой список — Формат → Словарь автозамены.
-- **Дата и время** по F5; файл, начинающийся с `.LOG`, при каждом открытии получает в конце
-  отметку времени — дневник, как в Блокноте Windows.
-- **Назад к правкам** (Shift+F5, как в Word): редактор помнит места последних изменений.
-- **Журнал буфера обмена** (Alt+Ins): вставка любой из 20 последних скопированных вещей.
-- **Линейка** (Вид → Линейка): колонки, позиции табуляции и правая граница, как в «Лексиконе».
-- **Калькулятор** (Alt+= или Ctrl+F9): наберите `12*3+4 =` и нажмите Alt+= — ответ встанет после «=»;
-  или выделите выражение. **Сумма чисел в блоке** (Сервис): выделите колонку цифр
-  (Alt+Shift+стрелки) — получите сумму, среднее, минимум и максимум, итог можно вставить под колонкой.
-- **Дополнение слов** (Alt+/, Alt+→ или Ctrl+Пробел): слова из открытых документов, повтор — следующий вариант.
-- **Шестнадцатеричный просмотр** (Ctrl+F3), как F3 в Norton/Far: переход по смещению, поиск
-  текста или байтов; двоичные файлы при открытии предлагается смотреть именно так.
-- **Темы**: современная тёмная, классическая синяя «Лексикон», светлая, цвета терминала.
-  Работает и в 256-цветных, и в 8-цветных терминалах (в т.ч. в консоли Linux).
+## Features
 
-## Основные клавиши
+- **Interface languages**: English by default; Russian and French in
+  View → Language. The choice is remembered.
+- **Cursor**: a steady block by default. Change it in View → Cursor shape: blinking block,
+  underline, bar or the terminal's own. Works in the Linux console too.
+- **Looks the same everywhere**: frames and icons use only characters available in every
+  terminal and font (the CP437/DOS set), so the window looks the same in xterm, GNOME,
+  Konsole, Windows Terminal, macOS and the Linux console. On narrow screens the menu, status
+  line and drop-down lists shrink instead of breaking; without colors it uses reverse video.
 
-| Клавиша | Действие | Клавиша | Действие |
+- **Menu** (F10 or Alt+letter in any keyboard layout) and an F1…F10 hint bar, in the style of
+  classic DOS word processors.
+- **Cyrillic and Unicode**: Russian input, wide characters (Chinese, Japanese), diacritics.
+  If the system has no UTF-8 locale configured, the editor enables one itself, so text is never garbled.
+- **Encodings**: UTF-8, UTF-8 with BOM, Windows-1251, Windows-1252, KOI8-R, CP866 (DOS), UTF-16,
+  ISO-8859-5 are detected automatically and saved as they were; a file can be reloaded or saved in
+  another encoding. LF/CRLF line endings are preserved, and unreadable bytes are written back unchanged.
+- **Blocks**: Shift+arrows for a stream block, Alt+Shift+arrows for a rectangular (column) one;
+  copy/cut/paste, indent with Tab/Shift+Tab, change case, sort,
+  write a block to a file and insert a file.
+- **Box drawing** (F4): arrows draw single or double lines, junctions
+  (┼ ╬ ╪ ╫ …) are joined automatically, and there is an eraser. Ctrl+B draws a box around the
+  selected rectangle. Ctrl+T opens a symbol table (line art, « » № — and so on).
+- **Formatting**: fill a paragraph to the right margin (F9) or justify it (Shift+F9), align
+  lines left/center/right/justified, auto wrap while typing, auto indent.
+- **Find and replace**: case sensitivity, whole words, regular expressions, backwards, replace
+  with confirmation or all at once, search history.
+- **Windows**: any number of files (Alt+1…9, F6, list with Alt+0), split screen (Ctrl+\\).
+- **Undo/redo** without limits within a session, undo by words.
+- **Mouse**: place the cursor, drag to select, double-click a word, wheel, click the menu.
+- **System clipboard** (Windows API, wl-copy, xclip, xsel, pbcopy, and OSC 52 over ssh) and
+  pasting from the terminal without a "staircase" of indents (bracketed paste).
+- **Reliability**: saving goes through a temporary file (no data loss on a crash), file
+  permissions are kept, optional backup copy `file~`; on a crash unsaved text is written to
+  `file.ded-recover`. Recent files and the cursor position in each are remembered.
+- **Spell checking** (English, Russian, French): mistakes are underlined as you type,
+  Ctrl+F7 walks through them with suggestions, "Ignore all" and a personal dictionary.
+  Hunspell dictionaries are bundled; LibreOffice/hunspell dictionaries installed on the system are used if present.
+- **Syntax highlighting**: Python, C/C++/C#/Java/JS/TS/Go/Rust/PHP, Shell, JSON, YAML,
+  INI/TOML, Markdown, HTML/XML, SQL, chosen by extension or the `#!` first line.
+- **Soft wrap to the window width** (Alt+Z): long paragraphs are visible in full; the file itself does not change.
+- **Macros**: Alt+M starts/stops recording, Alt+P plays it back (or N times from the menu).
+- **Bookmarks**: Ctrl+F2 sets/removes one, Alt+PgDn/Alt+PgUp jumps between them, plus a bookmark
+  list across all windows. Bookmarks are remembered with the file.
+- **Find in all windows** with a list of results.
+- **Export** to HTML, RTF, DOCX, PDF (PDF needs LibreOffice) and **printing** (Ctrl+P, via CUPS).
+- **Session and autosave**: started without arguments, ded reopens the files of the last session;
+  unsaved text is copied to a backup every 20 seconds and offered back after a crash.
+- **External changes**: if another program changes the file, it is reloaded
+  (or ded asks, if you have unsaved edits).
+- **Custom key bindings**: Tools → Key bindings opens `keys.json`; after saving it
+  (F2) the new keys work immediately.
+- **About**: version and system information (OS, kernel, CPU, memory, terminal, locale).
+- **AutoCorrect while typing**, as in Word: `--` and ` - ` become a dash, quotes become “curly”
+  (or «guillemets» in Russian text), common typos are fixed (teh → the),
+  and sentences start with a capital letter. Ctrl+Z right after a correction undoes it.
+  Works only in plain text (not in code); edit your own list in Format → AutoCorrect dictionary.
+- **Date and time** with F5; a file that starts with `.LOG` gets a timestamp appended every time
+  it is opened, a diary just like in Windows Notepad.
+- **Back to last edit** (Shift+F5, as in Word): the editor remembers where you made recent changes.
+- **Clipboard history** (Alt+Ins): paste any of the last 20 copied items.
+- **Ruler** (View → Ruler): columns, tab stops and the right margin.
+- **Calculator** (Alt+= or Ctrl+F9): type `12*3+4 =` and press Alt+=; the answer goes after the "=",
+  or select an expression. **Add up numbers in block** (Tools): select a column of numbers
+  (Alt+Shift+arrows) to get the sum, average, minimum and maximum; the total can be inserted below the column.
+- **Word completion** (Alt+/, Alt+→ or Ctrl+Space): words from open documents; press again for the next match.
+- **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
+  text or bytes; binary files offer to open this way.
+- **Themes**: modern dark, classic blue, light, terminal colors.
+  Works in both 256-color and 8-color terminals (including the Linux console).
+
+## Main keys
+
+| Key | Action | Key | Action |
 |---|---|---|---|
-| F1 | справка | F6 / Shift+F6 | следующее / предыдущее окно |
-| F2, Ctrl+S | сохранить | F7, Ctrl+F | поиск |
-| Shift+F2 | сохранить как | Shift+F7, Ctrl+L | искать дальше |
-| F3, Ctrl+O | открыть | Ctrl+R | замена |
-| F4 | рисование рамок | F8, Ctrl+K | удалить строку |
-| Ctrl+G | перейти к строке | F9 / Shift+F9 | форматировать абзац / по ширине |
-| F10 | меню | Alt+X, Ctrl+Q | выход |
-| Ctrl+Z / Ctrl+Y | отменить / повторить | Ctrl+C / X / V | копировать / вырезать / вставить |
-| Ctrl+D | дублировать строку | Alt+↑ / Alt+↓ | переместить строку |
-| Ctrl+A | выделить всё | Ins | вставка / замена |
-| Ctrl+N / Ctrl+W | новое / закрыть окно | Ctrl+] | парная скобка |
-| Ctrl+F7 | орфография | Alt+Z | перенос по ширине окна |
-| Alt+M / Alt+P | запись / повтор макроса | Ctrl+F2 | закладка |
-| Alt+PgDn / Alt+PgUp | след. / пред. закладка | Ctrl+P | печать |
-| F5 | дата и время | Shift+F5 | назад к правке |
-| Alt+Ins | журнал буфера обмена | Alt+/ | дополнить слово |
-| Alt+= / Ctrl+F9 | калькулятор | Ctrl+F3 | шестнадцатеричный просмотр |
+| F1 | help | F6 / Shift+F6 | next / previous window |
+| F2, Ctrl+S | save | F7, Ctrl+F | find |
+| Shift+F2 | save as | Shift+F7, Ctrl+L | find next |
+| F3, Ctrl+O | open | Ctrl+R | replace |
+| F4 | box drawing | F8, Ctrl+K | delete line |
+| Ctrl+G | go to line | F9 / Shift+F9 | format / justify paragraph |
+| F10 | menu | Alt+X, Ctrl+Q | exit |
+| Ctrl+Z / Ctrl+Y | undo / redo | Ctrl+C / X / V | copy / cut / paste |
+| Ctrl+D | duplicate line | Alt+↑ / Alt+↓ | move line |
+| Ctrl+A | select all | Ins | insert / overwrite |
+| Ctrl+N / Ctrl+W | new / close window | Ctrl+] | matching bracket |
+| Ctrl+F7 | spelling | Alt+Z | soft wrap |
+| Alt+M / Alt+P | record / play macro | Ctrl+F2 | bookmark |
+| Alt+PgDn / Alt+PgUp | next / previous bookmark | Ctrl+P | print |
+| F5 | date and time | Shift+F5 | back to last edit |
+| Alt+Ins | clipboard history | Alt+/ | complete word |
+| Alt+= / Ctrl+F9 | calculator | Ctrl+F3 | hex view |
 
-Полный список — по F1 внутри редактора.
+The full list is available with F1 inside the editor.
 
-## Настройки
+## Settings
 
-Хранятся в `~/.config/ded/config.json` (на Windows — `%APPDATA%\ded`) и меняются из меню
-View и Format: язык (`"language": "en" | "ru" | "fr"`), форма курсора (`"cursor"`), тема,
-номера строк, ширина табуляции, правая граница, автоперенос, автозамена (`"autocorrect"`),
-линейка (`"ruler"`), формат даты для F5 (`"date_format"`, по умолчанию `"%H:%M %d.%m.%Y"`) и т.д.
+Stored in `~/.config/ded/config.json` (on Windows, `%APPDATA%\ded`) and changed from the
+View and Format menus: language (`"language": "en" | "ru" | "fr"`), cursor shape (`"cursor"`),
+theme, line numbers, tab width, right margin, auto wrap, AutoCorrect (`"autocorrect"`),
+ruler (`"ruler"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
 
-## Разработка
+## Development
 
 ```sh
 pip install -e . pytest

@@ -1,4 +1,4 @@
-"""Системный буфер обмена (Windows API, wl-copy, xclip, xsel, pbcopy, OSC 52)."""
+"""System clipboard (Windows API, wl-copy, xclip, xsel, pbcopy, OSC 52)."""
 
 import base64
 import os
@@ -89,7 +89,7 @@ def _win_paste():
 
 
 def copy(text):
-    """Скопировать в системный буфер. Вернуть True при успехе."""
+    """Copy to the system clipboard. Return True on success."""
     if sys.platform == "win32":
         try:
             return _win_copy(text)
@@ -105,7 +105,7 @@ def copy(text):
                 return True
         except (OSError, subprocess.SubprocessError):
             continue
-    # OSC 52 - работает во многих терминалах, в том числе по ssh
+    # OSC 52 works in many terminals, including over ssh
     if len(data) < 100000 and sys.stdout.isatty():
         try:
             seq = "\x1b]52;c;" + base64.b64encode(data).decode("ascii") + "\x07"
@@ -118,7 +118,7 @@ def copy(text):
 
 
 def paste():
-    """Прочитать системный буфер или вернуть None."""
+    """Read the system clipboard or return None."""
     if sys.platform == "win32":
         try:
             return _win_paste()

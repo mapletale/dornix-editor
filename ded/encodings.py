@@ -1,9 +1,9 @@
-"""Определение и преобразование кодировок (UTF-8, CP1251, KOI8-R, CP866 ...)."""
+"""Detecting and converting encodings (UTF-8, CP1251, KOI8-R, CP866 ...)."""
 
 import codecs
 import re
 
-# (кодек python, отображаемое имя)
+# (python codec, display name)
 ENCODINGS = [
     ("utf-8", "UTF-8"),
     ("utf-8-sig", "UTF-8 with BOM"),
@@ -39,7 +39,7 @@ def display_name(codec):
 
 
 def normalize(name):
-    """Привести пользовательское имя кодировки к имени кодека."""
+    """Turn a user-supplied encoding name into a codec name."""
     n = name.strip().lower().replace("_", "-")
     aliases = {
         "utf8": "utf-8", "utf-8": "utf-8", "utf-8-bom": "utf-8-sig", "utf-8-sig": "utf-8-sig",
@@ -52,7 +52,7 @@ def normalize(name):
     }
     if n in aliases:
         return aliases[n]
-    codecs.lookup(n)  # бросит LookupError, если такой нет
+    codecs.lookup(n)  # raises LookupError if there is no such codec
     return n
 
 
@@ -66,8 +66,8 @@ _LATIN_ACC = set("àâäáãåçéèêëíìîïñóòôöõúùûüýÿœæßÀ
 
 
 def _score(text):
-    """Насколько текст похож на настоящий: русские буквы в русских словах,
-    латинские с акцентами - в латинских. Смесь алфавитов в одном слове - плохо."""
+    """How much the text looks like real text: Cyrillic letters in Cyrillic words,
+    accented Latin letters in Latin words. Mixed alphabets in one word are bad."""
     s = 0
     for m in _WORD.finditer(text):
         w = m.group()
@@ -108,7 +108,7 @@ def _cyr_score(w):
 
 
 def detect(data):
-    """Вернуть имя кодека для байтов data."""
+    """Return the codec name for the bytes data."""
     if data.startswith(codecs.BOM_UTF8):
         return "utf-8-sig"
     if data.startswith(codecs.BOM_UTF16_LE) or data.startswith(codecs.BOM_UTF16_BE):
@@ -119,7 +119,7 @@ def detect(data):
     except UnicodeDecodeError:
         pass
     sample = data[:65536]
-    # почти UTF-8 с парой битых байтов - всё равно UTF-8
+    # almost UTF-8 with a couple of broken bytes is still UTF-8
     good = len(_UTF8_SEQ.findall(sample))
     bad = sum(1 for ch in sample.decode("utf-8", "surrogateescape") if "\udc80" <= ch <= "\udcff")
     if good >= 8 and bad * 20 <= good:
@@ -137,11 +137,11 @@ def detect(data):
 
 
 def decode(data, codec=None):
-    """Декодировать байты; вернуть (текст, кодек)."""
+    """Decode bytes; return (text, codec)."""
     if codec is None:
         codec = detect(data)
-    # нечитаемые байты сохраняются как «суррогаты» и при записи возвращаются как были
+    # unreadable bytes are kept as "surrogates" and written back unchanged on save
     try:
         return data.decode(codec, "surrogateescape"), codec
-    except UnicodeDecodeError:      # utf-16 и подобные не умеют surrogateescape
+    except UnicodeDecodeError:      # utf-16 and the like do not support surrogateescape
         return data.decode(codec, errors="replace"), codec

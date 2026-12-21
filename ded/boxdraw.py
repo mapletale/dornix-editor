@@ -1,6 +1,6 @@
-"""Рисование рамок псевдографикой с автоматическим соединением линий."""
+"""Box drawing with line-art characters that join lines automatically."""
 
-# Связи: (вверх, вниз, влево, вправо); 0 - нет, 1 - одинарная, 2 - двойная
+# Connections: (up, down, left, right); 0 none, 1 single, 2 double
 TABLE = {
     (0, 0, 1, 1): "─", (1, 1, 0, 0): "│", (0, 1, 0, 1): "┌", (0, 1, 1, 0): "┐",
     (1, 0, 0, 1): "└", (1, 0, 1, 0): "┘", (1, 1, 0, 1): "├", (1, 1, 1, 0): "┤",
@@ -15,7 +15,7 @@ TABLE = {
     (1, 1, 2, 2): "╪", (2, 2, 1, 1): "╫",
 }
 REV = {v: k for k, v in TABLE.items()}
-# скруглённые углы и полу-линии тоже распознаём
+# rounded corners and half lines are recognized too
 REV.update({"╭": (0, 1, 0, 1), "╮": (0, 1, 1, 0), "╰": (1, 0, 0, 1), "╯": (1, 0, 1, 0),
             "╴": (0, 0, 1, 0), "╵": (1, 0, 0, 0), "╶": (0, 0, 0, 1), "╷": (0, 1, 0, 0)})
 
@@ -32,21 +32,21 @@ def is_box(ch):
 
 
 def char_for(c, prefer=1):
-    """Символ для набора связей c; подбирает ближайший, если точного нет."""
+    """Character for the set of connections c; picks the closest one if there is no exact match."""
     c = tuple(c)
     if c in TABLE:
         return TABLE[c]
     u, d, l, r = c
     if not any(c):
         return " "
-    # одиночный конец - продолжаем линию
+    # a lone end: continue the line
     if (u or d) and not (l or r):
         s = max(u, d) if prefer not in (u, d) else prefer
         return TABLE[(s, s, 0, 0)]
     if (l or r) and not (u or d):
         s = max(l, r) if prefer not in (l, r) else prefer
         return TABLE[(0, 0, s, s)]
-    # смешанные стили на одной оси - выравниваем
+    # mixed styles on one axis: make them equal
     def unify(a, b):
         if a and b and a != b:
             return prefer, prefer

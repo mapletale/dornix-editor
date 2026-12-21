@@ -1,4 +1,4 @@
-"""Текст справки (F1) на трёх языках."""
+"""Help text (F1) in three languages."""
 
 HELP_EN = """\
 ## Dornix Editor (ded)

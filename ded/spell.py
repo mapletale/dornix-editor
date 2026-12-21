@@ -1,7 +1,7 @@
-"""Проверка орфографии на словарях Hunspell (через чистый Python-порт spylls).
+"""Spell checking with Hunspell dictionaries (via spylls, a pure Python port).
 
-Сначала ищутся словари, установленные в системе (LibreOffice, hunspell), затем
-используются словари, встроенные в пакет (ru, en, fr).
+Dictionaries installed on the system (LibreOffice, hunspell) are tried first, then
+the dictionaries bundled with the package (ru, en, fr).
 """
 
 import gzip
@@ -32,13 +32,13 @@ def _data_dir():
 
 
 def find_dictionary(lang):
-    """Путь к словарю без расширения (…/ru_RU) или None."""
+    """Path to a dictionary without extension (…/ru_RU) or None."""
     for d in SYSTEM_DIRS:
         for name in SYSTEM_NAMES.get(lang, [lang]):
             base = os.path.join(d, name)
             if os.path.exists(base + ".dic") and os.path.exists(base + ".aff"):
                 return base
-    # встроенный словарь: распаковываем один раз
+    # bundled dictionary: unpack it once
     pkg = os.path.join(os.path.dirname(__file__), "dicts")
     if not os.path.exists(os.path.join(pkg, lang + ".dic.gz")):
         return None
@@ -64,8 +64,8 @@ class Speller:
         self.dicts = {}
         self.ready = False
         self.error = None
-        self.words = set()      # личный словарь
-        self.ignored = set()    # «пропустить все» в этом сеансе
+        self.words = set()      # personal dictionary
+        self.ignored = set()    # "ignore all" in this session
         self.version = 0
         self._load_user()
         self._thread = threading.Thread(target=self._load, daemon=True)
@@ -91,7 +91,7 @@ class Speller:
                 continue
             try:
                 self.dicts[lang] = Dictionary.from_files(base)
-            except Exception:  # повреждённый словарь не должен ронять редактор
+            except Exception:  # a damaged dictionary must not crash the editor
                 continue
         if not self.dicts:
             self.error = "nodict"
@@ -110,7 +110,7 @@ class Speller:
         return []
 
     def check(self, word):
-        """True, если слово верно (или проверить нельзя)."""
+        """True if the word is correct (or cannot be checked)."""
         if not self.ready:
             return True
         return _check_cached(self, word, self.version)
@@ -133,7 +133,7 @@ class Speller:
                     return True
             except Exception:
                 return True
-        # слова через дефис: верно, если верны все части
+        # hyphenated words: correct if all parts are correct
         if "-" in w:
             return all(self._check(p) for p in w.split("-") if p)
         return False
@@ -153,7 +153,7 @@ class Speller:
         return out[:limit]
 
     def errors(self, line):
-        """Кортеж (начало, конец) ошибочных слов строки."""
+        """Tuple of (start, end) of misspelled words in a line."""
         if not self.ready or not self.dicts:
             return ()
         return _errors_cached(self, line, self.version)

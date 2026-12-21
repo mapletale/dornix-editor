@@ -1,4 +1,4 @@
-"""Калькулятор выражений и сумма чисел в блоке. Без eval: разбор через ast."""
+"""Expression calculator and sum of numbers in a block. No eval: parsed with ast."""
 
 import ast
 import math
@@ -23,7 +23,7 @@ class CalcError(ValueError):
 
 
 def normalize(expr):
-    """Привести «человеческую» запись к синтаксису Python. Вернуть (текст, запятая_дробная)."""
+    """Turn "human" notation into Python syntax. Return (text, decimal_comma)."""
     s = expr.strip().rstrip("=").strip()
     s = (s.replace("×", "*").replace("·", "*").replace("÷", "/").replace("−", "-")
           .replace("–", "-").replace("^", "**").replace("\u00a0", " ").replace("\u202f", " "))
@@ -58,7 +58,7 @@ def _ev(node):
 
 
 def evaluate(expr):
-    """Вычислить выражение; вернуть (число, запятая_дробная). Бросает CalcError."""
+    """Evaluate an expression; return (number, decimal_comma). Raises CalcError."""
     s, comma = normalize(expr)
     if not s or len(s) > 500:
         raise CalcError("empty")
@@ -87,9 +87,9 @@ def fmt(v, comma=False):
 
 
 def eval_tail(text):
-    """Самое длинное вычислимое выражение в конце строки (перед «=»).
+    """The longest computable expression at the end of the line (before "=").
 
-    «Итого: 12*3 + 4 =» -> ("12*3 + 4", 40, запятая). None, если не нашлось.
+    "Total: 12*3 + 4 =" -> ("12*3 + 4", 40, comma). None if nothing was found.
     """
     t = text.rstrip()
     if t.endswith("="):
@@ -114,7 +114,7 @@ _NUM_RE = re.compile(r"(?<![\w.,])[-−]?\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)
 
 
 def numbers(text):
-    """Все числа в тексте как Decimal (понимает «1 234,56» и «-7.5»)."""
+    """All numbers in the text as Decimal (understands "1 234,56" and "-7.5")."""
     out = []
     for m in _NUM_RE.finditer(text):
         s = m.group(0).replace("−", "-")

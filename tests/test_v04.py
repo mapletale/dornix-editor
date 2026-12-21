@@ -1,4 +1,4 @@
-"""Функции версии 0.4: автозамена, калькулятор, места правок, hex-просмотр."""
+"""Version 0.4 features: AutoCorrect, calculator, edit spots, hex view."""
 
 from decimal import Decimal
 
@@ -10,7 +10,7 @@ from ded.document import Document
 
 
 def typed(text, lang="en", doc=None):
-    """Набрать текст посимвольно, как это делает редактор."""
+    """Type text character by character, as the editor does."""
     d = doc or Document()
     ac = AutoCorrect(lang)
     for ch in text:
@@ -55,11 +55,11 @@ def test_typo_fixed_on_enter():
 
 def test_sentence_capitalization_rules():
     assert text(typed("one. two! three? four")) == "One. Two! Three? Four"
-    # сокращения и инициалы - не начало предложения
+    # abbreviations and initials do not start a sentence
     assert text(typed("see e.g. this, т.е. так. a. b. Pushkin")) == "See e.g. this, т.е. так. A. b. Pushkin"
-    # продолжение абзаца на следующей строке - без заглавной
+    # a paragraph continued on the next line: no capital
     assert text(typed("first line\ncontinues here")) == "First line\ncontinues here"
-    # после пустой строки - новый абзац
+    # after an empty line: a new paragraph
     assert text(typed("end.\n\nnew para")) == "End.\n\nNew para"
 
 
@@ -128,7 +128,7 @@ def test_edit_spots_follow_lines():
     d.buf.close_group()
     spots = [s[0] for s in d.buf.spots]
     assert spots[-2:] == [5, 20]
-    # вставка строк выше сдвигает запомненные места
+    # inserting lines above shifts the remembered spots
     d.set_cursor(0, 0)
     d.insert_text("x\ny\n")
     d.buf.close_group()

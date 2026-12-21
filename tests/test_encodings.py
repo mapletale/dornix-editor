@@ -1,4 +1,4 @@
-"""Файлы в разных кодировках открываются правильно и сохраняются байт в байт."""
+"""Files in different encodings open correctly and are saved byte for byte."""
 
 
 import pytest
@@ -69,7 +69,7 @@ def test_random_bytes_roundtrip(tmp_path):
         b.load(str(p))
         b.save(str(p))
         out = p.read_bytes()
-        if b.mixed_eol:     # разные концы строк приводятся к одному - это сообщается
+        if b.mixed_eol:     # mixed line endings are unified, and the user is told
             norm = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
             assert out.replace(b"\r\n", b"\n").replace(b"\r", b"\n") == norm
         else:

@@ -37,7 +37,7 @@ def test_newline_autoindent_and_backspace_join():
     d.newline()
     assert d.lines == ["    abc", "    "]
     assert d.cursor == (1, 4)
-    d.backspace()  # умный backspace в отступе
+    d.backspace()  # smart backspace in the indent
     assert d.lines[1] == ""
     d.backspace()
     assert d.lines == ["    abc"]

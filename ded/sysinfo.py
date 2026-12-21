@@ -1,4 +1,4 @@
-"""Сведения о системе для окна «О программе»."""
+"""System information for the About box."""
 
 import curses
 import locale
@@ -10,7 +10,7 @@ from .i18n import N_
 
 
 def _win_mem():
-    """(всего, свободно) байт памяти в Windows."""
+    """(total, free) bytes of memory on Windows."""
     import ctypes
 
     class MS(ctypes.Structure):
@@ -100,7 +100,7 @@ def _gb(n):
 
 
 def collect(scr=None):
-    """Список пар (название, значение). Названия на английском - переводятся при показе."""
+    """List of (name, value) pairs. Names are in English and translated when shown."""
     rows = [(N_("OS"), _os_name())]
     rows.append((N_("Kernel"), "%s %s" % (platform.system(), platform.release())))
     rows.append((N_("Architecture"), platform.machine() or "?"))

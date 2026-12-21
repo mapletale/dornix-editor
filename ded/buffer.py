@@ -1,4 +1,4 @@
-"""Текстовый буфер: строки, правки с отменой/повтором, загрузка и сохранение."""
+"""Text buffer: lines, edits with undo/redo, loading and saving."""
 
 import os
 import tempfile
@@ -39,12 +39,12 @@ class Buffer:
         self._pending = ("edit", (0, 0))
         self.saved_id = 0
         self.mtime = None
-        self.marks = set()      # закладки (номера строк)
-        self.mixed_eol = False  # в файле были разные концы строк
-        self.spots = []         # места последних правок [строка, колонка] (Shift+F5)
-        self.edits = 0          # счётчик правок
+        self.marks = set()      # bookmarks (line numbers)
+        self.mixed_eol = False  # the file had mixed line endings
+        self.spots = []         # places of the latest edits [line, column] (Shift+F5)
+        self.edits = 0          # edit counter
 
-    # ---------------------------------------------------------- состояние
+    # ---------------------------------------------------------- state
     @property
     def state_id(self):
         return self.undo_stack[-1].id if self.undo_stack else 0
@@ -60,9 +60,9 @@ class Buffer:
     def __len__(self):
         return len(self.lines)
 
-    # ---------------------------------------------------------- отмена
+    # ---------------------------------------------------------- undo
     def begin(self, kind, cursor):
-        """Начать (или продолжить) группу правок."""
+        """Start (or continue) a group of edits."""
         g = self.undo_stack[-1] if self.undo_stack else None
         if (g is not None and not g.closed and g.kind == kind and kind in MERGEABLE
                 and g.after == cursor and time.monotonic() - g.time < 3.0):
@@ -126,7 +126,7 @@ class Buffer:
         self.undo_stack.append(g)
         return g.after
 
-    # ---------------------------------------------------------- правки
+    # ---------------------------------------------------------- edits
     @staticmethod
     def _end_pos(r, c, text):
         parts = text.split("\n")
@@ -178,14 +178,14 @@ class Buffer:
         return text
 
     def insert(self, r, c, text):
-        """Вставить текст; вернуть позицию после вставки."""
+        """Insert text; return the position after it."""
         if not text:
             return r, c
         self._record(("i", r, c, text))
         return self._insert(r, c, text)
 
     def delete(self, r1, c1, r2, c2):
-        """Удалить диапазон; вернуть удалённый текст."""
+        """Delete a range; return the deleted text."""
         if (r1, c1) > (r2, c2):
             r1, c1, r2, c2 = r2, c2, r1, c1
         if (r1, c1) == (r2, c2):
@@ -212,7 +212,7 @@ class Buffer:
         return "\n".join(self.lines)
 
     def set_text(self, text):
-        """Заменить всё содержимое (без истории отмены)."""
+        """Replace the whole content (without undo history)."""
         self.lines = text.split("\n") or [""]
         self.marks = set()
         self.spots = []
@@ -221,7 +221,7 @@ class Buffer:
         self._cur = None
         self.saved_id = 0
 
-    # ---------------------------------------------------------- файлы
+    # ---------------------------------------------------------- files
     def load(self, path, codec=None):
         with open(path, "rb") as f:
             data = f.read()
@@ -235,8 +235,8 @@ class Buffer:
             self.eol = "\r"
         else:
             self.eol = "\n"
-        # одинокие \r, не являющиеся концом строки, остаются в тексте как есть (видны как ^M),
-        # поэтому файл с LF и случайными CR сохраняется байт в байт
+        # lone \r characters that are not line ends stay in the text as they are (shown as ^M),
+        # so a LF file with stray CRs is saved byte for byte
         self.mixed_eol = False
         if self.eol == "\r\n":
             self.mixed_eol = lf > 0
@@ -254,8 +254,8 @@ class Buffer:
             self.mtime = None
 
     def encode(self, codec=None):
-        """Закодировать текст; бросает UnicodeEncodeError."""
-        # байты, которые не удалось прочитать, записываются обратно как были
+        """Encode the text; raises UnicodeEncodeError."""
+        # bytes that could not be decoded are written back as they were
         return self.eol.join(self.lines).encode(codec or self.encoding, "surrogateescape")
 
     def save(self, path=None, backup=False):
