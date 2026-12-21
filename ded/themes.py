@@ -7,6 +7,7 @@ THEMES = {
     "modern": {
         "title": "Modern dark",
         "border": "single",
+        "syntax": {"kw": (176, ""), "type": (80, ""), "str": (150, ""), "com": (244, ""), "num": (215, ""), "key": (117, ""), "tag": (75, "b"), "op": (180, ""), "err": (203, "u")},
         "colors": {
             "text": (252, 235, ""), "curline": (255, 236, ""), "sel": (255, 24, ""),
             "linenum": (240, 235, ""), "linenum_cur": (214, 236, "b"),
@@ -32,6 +33,7 @@ THEMES = {
     "lexicon": {
         "title": "Classic (Lexicon)",
         "border": "double",
+        "syntax": {"kw": (15, "b"), "type": (14, ""), "str": (10, ""), "com": (7, ""), "num": (13, ""), "key": (11, ""), "tag": (11, "b"), "op": (14, ""), "err": (9, "bu")},
         "colors": {
             "text": (15, 4, ""), "curline": (15, 4, "b"), "sel": (0, 6, ""),
             "linenum": (6, 4, ""), "linenum_cur": (11, 4, "b"),
@@ -57,6 +59,7 @@ THEMES = {
     "light": {
         "title": "Light",
         "border": "single",
+        "syntax": {"kw": (90, ""), "type": (24, ""), "str": (28, ""), "com": (245, ""), "num": (130, ""), "key": (25, ""), "tag": (25, "b"), "op": (94, ""), "err": (160, "u")},
         "colors": {
             "text": (236, 255, ""), "curline": (232, 254, ""), "sel": (232, 153, ""),
             "linenum": (247, 255, ""), "linenum_cur": (25, 254, "b"),
@@ -82,6 +85,7 @@ THEMES = {
     "terminal": {
         "title": "Terminal colors",
         "border": "single",
+        "syntax": {"kw": (5, ""), "type": (6, ""), "str": (2, ""), "com": (8, ""), "num": (3, ""), "key": (4, ""), "tag": (4, "b"), "op": (3, ""), "err": (1, "u")},
         "colors": {
             "text": (-1, -1, ""), "curline": (-1, -1, "b"), "sel": (0, 7, ""),
             "linenum": (8, -1, ""), "linenum_cur": (3, -1, "b"),
@@ -209,6 +213,33 @@ class Palette:
             else:
                 attr = MONO.get(role, 0)
             self.attrs[role] = attr
+        # подсветка синтаксиса: цвет текста роли на фоне обычной и текущей строки
+        for role, (fg, flags) in theme.get("syntax", {}).items():
+            for suffix, base in (("", "text"), ("_cur", "curline")):
+                attr = 0
+                if "b" in flags:
+                    attr |= curses.A_BOLD
+                if "u" in flags:
+                    attr |= curses.A_UNDERLINE
+                bfg, bbg, _f = theme["colors"][base]
+                if has_color and pair < curses.COLOR_PAIRS:
+                    f, b = fg, bbg
+                    if ncolors < 256:
+                        f, fb = to8(f, False)
+                        b, _x = to8(b, True)
+                        if fb:
+                            attr |= curses.A_BOLD
+                        if f == b and f >= 0:
+                            f = 7 if b == 0 else 0
+                    try:
+                        curses.init_pair(pair, f, b)
+                        attr |= curses.color_pair(pair)
+                    except curses.error:
+                        pass
+                    pair += 1
+                else:
+                    attr |= self.attrs.get(base, 0)
+                self.attrs["syn_" + role + suffix] = attr
 
     def __getitem__(self, role):
         return self.attrs.get(role, 0)

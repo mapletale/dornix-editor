@@ -85,6 +85,64 @@ def cells(line, tabw, show_ws=False):
         x += w
 
 
+def cells_from(line, start, x0, tabw, show_ws=False):
+    """Как cells(), но начиная с символа start, у которого экранная колонка x0."""
+    x = x0
+    for i in range(start, len(line)):
+        ch = line[i]
+        if ch == "\t":
+            w = tabw - (x % tabw)
+            yield i, x, w, (("→" + " " * (w - 1)) if show_ws else " " * w), show_ws
+        elif ch == " " and show_ws:
+            w = 1
+            yield i, x, 1, "·", True
+        else:
+            o = ord(ch)
+            if o < 32 or o == 127:
+                w = 2
+                yield i, x, 2, ctrl_repr(ch), True
+            else:
+                w = char_width(ch)
+                yield i, x, w, ch, False
+        x += w
+
+
+@lru_cache(maxsize=8192)
+def wrap_points(line, width, tabw):
+    """Индексы начала экранных строк при переносе строки по ширине width (по словам)."""
+    width = max(2, width)
+    if len(line) <= width and _simple(line):
+        return (0,)
+    starts = [0]
+    seg_start = 0
+    seg_x = 0
+    last_space = -1
+    x = 0
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if ch == "\t":
+            w = tabw - (x % tabw)
+        else:
+            o = ord(ch)
+            w = 2 if (o < 32 or o == 127) else char_width(ch)
+        if x + w - seg_x > width and i > seg_start:
+            new = last_space + 1 if last_space >= seg_start else i
+            if new <= seg_start:
+                new = i
+            starts.append(new)
+            seg_start = new
+            seg_x = col_to_x(line, new, tabw)
+            last_space = -1
+            continue
+        if ch in " \t":
+            last_space = i
+        x += w
+        i += 1
+    return tuple(starts)
+
+
 def is_word(ch):
     return ch.isalnum() or ch == "_"
 

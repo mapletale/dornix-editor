@@ -38,6 +38,7 @@ class Buffer:
         self._pending = ("edit", (0, 0))
         self.saved_id = 0
         self.mtime = None
+        self.marks = set()      # закладки (номера строк)
 
     # ---------------------------------------------------------- состояние
     @property
@@ -134,6 +135,9 @@ class Buffer:
         if len(parts) == 1:
             self.lines[r] = line[:c] + text + line[c:]
             return r, c + len(text)
+        if self.marks:
+            k = len(parts) - 1
+            self.marks = {m + k if (m > r or (m == r and c == 0 and line)) else m for m in self.marks}
         head, tail = line[:c], line[c:]
         new = [head + parts[0]] + parts[1:-1] + [parts[-1] + tail]
         self.lines[r:r + 1] = new
@@ -147,6 +151,9 @@ class Buffer:
             return text
         text = self.get_text(r1, c1, r2, c2)
         self.lines[r1:r2 + 1] = [self.lines[r1][:c1] + self.lines[r2][c2:]]
+        if self.marks:
+            k = r2 - r1
+            self.marks = {m - k if m > r2 else (r1 if m > r1 else m) for m in self.marks}
         return text
 
     def insert(self, r, c, text):
@@ -186,6 +193,7 @@ class Buffer:
     def set_text(self, text):
         """Заменить всё содержимое (без истории отмены)."""
         self.lines = text.split("\n") or [""]
+        self.marks = set()
         self.undo_stack.clear()
         self.redo_stack.clear()
         self._cur = None

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ded"
 dynamic = ["version"]
-description = "Консольный текстовый редактор в духе «Лексикона»: меню, блоки, рамки псевдографикой, кириллица"
+description = "Dornix Editor (ded): a fast console text editor with menus, blocks, box drawing, spell check and Cyrillic support"
 readme = "README.md"
 requires-python = ">=3.8"
 authors = [{ name = "mapletale" }]
@@ -16,7 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Text Editors",
 ]
-dependencies = ["windows-curses; sys_platform == 'win32'"]
+dependencies = ["spylls>=0.1.7", "windows-curses; sys_platform == 'win32'"]
 
 [project.urls]
 Homepage = "https://github.com/mapletale/dornix-editor"
@@ -26,6 +26,9 @@ ded = "ded.app:main"
 
 [tool.setuptools]
 packages = ["ded"]
+
+[tool.setuptools.package-data]
+ded = ["dicts/*.gz", "dicts/*.LICENSE"]
 
 [tool.setuptools.dynamic]
 version = { attr = "ded.__version__" }

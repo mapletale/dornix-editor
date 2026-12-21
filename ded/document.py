@@ -40,6 +40,7 @@ class Document:
         self.top = 0
         self.left = 0
         self._draw_mem = None
+        self.lang = None        # язык подсветки синтаксиса
 
     # ================================================================ базовое
     @property

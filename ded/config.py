@@ -19,6 +19,12 @@ DEFAULTS = {
     "mouse": True,
     "backup": False,
     "cursor": "block",
+    "word_wrap": False,
+    "syntax": True,
+    "spell_check": True,
+    "spell_languages": ["en", "ru", "fr"],
+    "restore_session": True,
+    "autosave": True,
     "language": "en",
 }
 
@@ -29,6 +35,29 @@ def config_dir():
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(base, "ded")
+
+
+def state_dir():
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or os.path.expanduser("~")
+    else:
+        base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "ded")
+
+
+def keys_path():
+    return os.path.join(config_dir(), "keys.json")
+
+
+def config_path():
+    return os.path.join(config_dir(), "config.json")
+
+
+def load_keys():
+    """Пользовательские сочетания: {"C-s": "save", ...}."""
+    data = _load("keys.json")
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)
+            and not k.startswith("_")}
 
 
 def _load(name):
@@ -73,6 +102,9 @@ class State:
         self.recent = [p for p in data.get("recent", []) if isinstance(p, str)]
         self.positions = data.get("positions", {}) if isinstance(data.get("positions"), dict) else {}
         self.history = data.get("history", {}) if isinstance(data.get("history"), dict) else {}
+        self.session = data.get("session") if isinstance(data.get("session"), dict) else {}
+        self.bookmarks = data.get("bookmarks", {}) if isinstance(data.get("bookmarks"), dict) else {}
+        self.macro = data.get("macro", []) if isinstance(data.get("macro"), list) else []
 
     def touch(self, path, pos=None):
         path = os.path.abspath(path)
@@ -106,4 +138,5 @@ class State:
 
     def save(self):
         _save("state.json", {"recent": self.recent, "positions": self.positions,
-                             "history": self.history})
+                             "history": self.history, "session": self.session,
+                             "bookmarks": self.bookmarks, "macro": self.macro})

@@ -1,7 +1,7 @@
 """Текст справки (F1) на трёх языках."""
 
 HELP_EN = """\
-## ded - a console text editor in the spirit of Lexicon
+## Dornix Editor (ded)
 
 ## Function keys
   F1          this help                 F6 / Shift+F6   next / previous window
@@ -69,12 +69,25 @@ HELP_EN = """\
   View -> Language: English, Russian, French. View -> Cursor shape.
   Settings file: ~/.config/ded/config.json
 
+## Tools
+  Ctrl+F7                 - check spelling (suggestions, skip, add to dictionary)
+                            misspelled words are underlined as you type
+  Alt+M / Alt+P           - record / play a keyboard macro
+  Ctrl+F2                 - set / remove a bookmark
+  Alt+PgDn / Alt+PgUp     - next / previous bookmark
+  Alt+Z                   - word wrap on screen (the file is not changed)
+  Ctrl+P                  - print;  File -> Export: HTML, RTF, DOCX, PDF
+  Tools -> Find in all windows, Bookmark list, Key bindings (keys.json)
+  Open files are restored on the next start; unsaved text is autosaved
+  every 20 seconds and offered back after a crash. If a file changes on
+  disk, it is reloaded (or you are asked, if you have unsaved changes).
+
 ## Exit
   Alt+X or Ctrl+Q. Unsaved changes are never lost without asking.
 """
 
 HELP_RU = """\
-## ded - консольный редактор в духе "Лексикона"
+## Dornix Editor (ded)
 
 ## Функциональные клавиши
   F1          эта справка               F6 / Shift+F6   след./пред. окно
@@ -142,12 +155,25 @@ HELP_RU = """\
   Вид -> Язык: English, Русский, Français. Вид -> Форма курсора.
   Файл настроек: ~/.config/ded/config.json
 
+## Сервис
+  Ctrl+F7                 - проверка орфографии (варианты, пропуск, в словарь)
+                            ошибки подчёркиваются прямо при вводе
+  Alt+M / Alt+P           - запись / воспроизведение макроса
+  Ctrl+F2                 - поставить / снять закладку
+  Alt+PgDn / Alt+PgUp     - следующая / предыдущая закладка
+  Alt+Z                   - перенос строк по ширине окна (файл не меняется)
+  Ctrl+P                  - печать;  Файл -> Экспорт: HTML, RTF, DOCX, PDF
+  Сервис -> Найти во всех окнах, Список закладок, Сочетания клавиш (keys.json)
+  Открытые файлы возвращаются при следующем запуске; несохранённый текст
+  автосохраняется каждые 20 секунд и предлагается после сбоя. Если файл
+  изменили снаружи, он перечитывается (или задаётся вопрос, если есть правки).
+
 ## Выход
   Alt+X или Ctrl+Q. Несохранённые изменения не потеряются без вопроса.
 """
 
 HELP_FR = """\
-## ded - un éditeur de texte console dans l'esprit de Lexicon
+## Dornix Editor (ded)
 
 ## Touches de fonction
   F1          cette aide                F6 / Maj+F6     fenêtre suivante / préc.
@@ -213,6 +239,19 @@ HELP_FR = """\
 ## Réglages
   Affichage -> Langue : English, Русский, Français. Affichage -> Forme du curseur.
   Fichier de réglages : ~/.config/ded/config.json
+
+## Outils
+  Ctrl+F7                 - vérifier l'orthographe (suggestions, ignorer, ajouter)
+                            les fautes sont soulignées pendant la saisie
+  Alt+M / Alt+P           - enregistrer / jouer une macro clavier
+  Ctrl+F2                 - poser / enlever un signet
+  Alt+PgSuiv / Alt+PgPréc - signet suivant / précédent
+  Alt+Z                   - retour à la ligne à l'écran (le fichier ne change pas)
+  Ctrl+P                  - imprimer ;  Fichier -> Exporter : HTML, RTF, DOCX, PDF
+  Outils -> Rechercher dans toutes les fenêtres, Signets, Raccourcis (keys.json)
+  Les fichiers ouverts sont restaurés au démarrage suivant ; le texte non
+  enregistré est sauvegardé toutes les 20 secondes et proposé après un plantage.
+  Si un fichier change sur le disque, il est rechargé (ou une question est posée).
 
 ## Quitter
   Alt+X ou Ctrl+Q. Les modifications non enregistrées ne sont jamais perdues sans question.

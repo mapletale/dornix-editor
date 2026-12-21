@@ -106,10 +106,26 @@ class KeyReader:
         except KeyboardInterrupt:
             return "\x03"
 
+    app = None
+    playing = 0     # сколько клавиш макроса ещё в очереди
+
     def read(self, timeout=-1):
         """Прочитать одну клавишу. Вернуть имя, ('Paste', text) или None."""
         if self.pending:
+            if self.playing:
+                self.playing -= 1
             return self.pending.pop(0)
+        k = self._read(timeout)
+        rec = getattr(self.app, "recording", None)
+        if rec is not None and k is not None and k not in ("Mouse", "Resize"):
+            rec.append(k)
+        return k
+
+    def play(self, keys):
+        self.pending.extend(keys)
+        self.playing += len(keys)
+
+    def _read(self, timeout):
         k = self._get(timeout)
         if k is None:
             return None
