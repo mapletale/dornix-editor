@@ -118,6 +118,10 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   or select an expression. **Add up numbers in block** (Tools): select a column of numbers
   (Alt+Shift+arrows) to get the sum, average, minimum and maximum; the total can be inserted below the column.
 - **Word completion** (Alt+/, Alt+→ or Ctrl+Space): words from open documents; press again for the next match.
+- **Invisible characters** (Ctrl+F8 or View → Show invisible characters), like ¶ in Word: `·` space,
+  `→` tab, `°` no-break and other unusual spaces, `¶` line end, and the status bar shows the code of the
+  character under the cursor. Zero-width and direction marks (ZWSP, ZWJ, LRM/RLM, BOM, soft hyphen)
+  are always shown as `♦`, so they can never hide in the text.
 - **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
   text or bytes; binary files offer to open this way.
 - **Themes**: modern dark, classic blue, light, terminal colors.
@@ -144,6 +148,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 | F5 | date and time | Shift+F5 | back to last edit |
 | Alt+Ins | clipboard history | Alt+/ | complete word |
 | Alt+= / Ctrl+F9 | calculator | Ctrl+F3 | hex view |
+| Ctrl+F8 | show invisible characters | | |
 
 The full list is available with F1 inside the editor.
 

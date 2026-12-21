@@ -180,3 +180,15 @@ def test_windows_glyph_paths(wterm, tmp_path, how):
     print("=== path %s:" % how, ascii(line), "raw has FFFD:", "\ufffd" in raw,
           ascii(raw[raw.rfind("q") - 80: raw.rfind("q") + 60]))
     t.close()
+
+
+def test_windows_invisible_characters(wterm, tmp_path):
+    f = tmp_path / "inv.txt"
+    f.write_text("a\u00a0b\u200bc\td\nend\n", encoding="utf-8")
+    t = wterm(f)
+    t.wait_for("end")
+    t.keys("\x1b[19;5~", wait=1)                  # Ctrl+F8: show invisible characters
+    print("=== invisible:", ascii(t.text().split("\n")[1:3]))
+    t.wait_for("a\u00b0b\u2666c\u2192")
+    t.wait_for("end\u00b6")
+    t.close()

@@ -788,12 +788,16 @@ class App:
             segs = []
             last_x = left
             x0 = col_to_x(line, start, tw) if (wrap or start) else 0
+            eol_x = x0
             for idx, x, w, txt, special in cells_from(line, start, x0, tw, show_ws):
                 if idx >= e0 and wrap:
+                    eol_x = None
                     break
+                eol_x = x + w
                 if x + w <= left:
                     continue
                 if x >= right:
+                    eol_x = None
                     break
                 if w == 0:
                     if segs:
@@ -846,6 +850,9 @@ class App:
                         self.ui.fill(y, sx1, min(cx2 - a1, W - sx1), p["sel"])
                 if margin is not None and left <= margin < right and margin >= last_x:
                     self.ui.put(y, pane.text_x + margin - left, "│", p["margin"])
+                if show_ws and last_seg and eol_x is not None and left <= eol_x < right:
+                    self.ui.put(y, pane.text_x + eol_x - left, "\u00b6",
+                                p["sel"] if eol_sel else spec)
             if active and r == d.r and (s0 <= d.c < e0 or (d.c == e0 and last_seg) or (not wrap)):
                 if cur is None:
                     cx = pane.text_x + vx - left
@@ -877,6 +884,8 @@ class App:
             parts.append((_(" %s: %d ln %d ch ") % (_("Column") if d.colsel else _("Block"), nl, len(text)),
                           p["status_hi"], 4))
         parts.append((_(" Ln %d/%d  Col %d ") % (d.r + 1, len(d.lines), d.vx() + 1), p["status_hi"], 0))
+        if self.cfg["show_whitespace"] and d.c < len(d.lines[d.r]):
+            parts.append((" U+%04X " % ord(d.lines[d.r][d.c]), p["status"], 3))
         parts.append((" " + encodings.short_name(b.encoding) + " ", p["status"], 3))
         parts.append((" " + {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}[b.eol] + " ", p["status"], 5))
         parts.append((_(" OVR ") if d.overwrite else _(" INS "), p["status"], 2))
@@ -1303,7 +1312,7 @@ class App:
             (_("&View"), [
                 (_("Line &numbers"), "", "toggle_numbers"),
                 (_("Highlight &current line"), "", "toggle_curline"),
-                (_("Show &whitespace"), "", "toggle_ws"),
+                (_("Show &invisible characters"), "C-F8", "toggle_ws"),
                 (_("Right margin &guide"), "", "toggle_margin"),
                 (_("R&uler"), "", "toggle_ruler"),
                 (_("&Function key bar"), "", "toggle_fkeys"), None,
@@ -2122,6 +2131,7 @@ class App:
 
     def cmd_toggle_ws(self):
         self._toggle_cfg("show_whitespace")
+        self.message(_("Invisible characters: %s") % (_("shown") if self.cfg["show_whitespace"] else _("hidden")))
 
     def cmd_toggle_margin(self):
         self._toggle_cfg("show_margin")
@@ -3055,7 +3065,7 @@ BIND = {
     "Backspace": "backspace", "Del": "delete", "Tab": "tab", "S-Tab": "unindent",
     "Enter": "newline", "C-e": "delete_eol",
     "M-Ins": "paste_ring", "C-S-v": "paste_ring", "M-/": "complete_word", "C-Space": "complete_word",
-    "M-=": "calc", "C-F9": "calc", "M-Right": "complete_word", "C-F3": "hex_view",
+    "M-=": "calc", "C-F9": "calc", "C-F8": "toggle_ws", "M-Right": "complete_word", "C-F3": "hex_view",
 }
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}

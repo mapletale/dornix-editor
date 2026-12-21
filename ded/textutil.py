@@ -18,8 +18,10 @@ def char_width(ch):
     cat = unicodedata.category(ch)
     if cat == "Cn":
         return 1    # unassigned character: old Python versions disagree on its width
-    if cat in ("Mn", "Me") or (cat == "Cf" and o != 0xAD):
+    if cat in ("Mn", "Me"):
         return 0
+    if cat in ("Cf", "Zl", "Zp"):
+        return 1    # invisible format character: always shown as a marker (see special_glyph)
     if unicodedata.east_asian_width(ch) in ("W", "F"):
         return 2
     return 1
@@ -104,26 +106,43 @@ def display_width(s, tabw=8):
     return col_to_x(s, len(s), tabw)
 
 
+@lru_cache(maxsize=4096)
+def special_glyph(ch, show_ws):
+    """How to draw an invisible non-ASCII character, or None to draw it as it is.
+
+    Zero-width and direction-control characters (ZWSP, ZWJ, LRM/RLM, BOM, word joiner,
+    soft hyphen, line/paragraph separators) are always drawn as a marker so they can be
+    seen and deleted. With show_ws, unusual spaces (no-break space, thin space, ideographic
+    space ...) are drawn as a degree sign, like Word does in its "show all" mode.
+    """
+    cat = unicodedata.category(ch)
+    if cat in ("Cf", "Zl", "Zp"):
+        return "-" if ch == "\u00ad" else "\u2666"
+    if show_ws and cat == "Zs":
+        return "\u00b0" + " " * (char_width(ch) - 1)
+    return None
+
+
+def _cell(x, ch, tabw, show_ws):
+    if ch == "\t":
+        w = tabw - (x % tabw)
+        return w, (("\u2192" + " " * (w - 1)) if show_ws else " " * w), show_ws
+    if ch == " ":
+        return 1, ("\u00b7" if show_ws else " "), show_ws
+    o = ord(ch)
+    if o < 32 or o == 127:
+        return 2, ctrl_repr(ch), True
+    w = char_width(ch)
+    if o >= 0xa0:
+        g = special_glyph(ch, show_ws)
+        if g is not None:
+            return w, g, True
+    return w, ch, False
+
+
 def cells(line, tabw, show_ws=False):
     """Iterator of (index, x, width, text to draw, special)."""
-    x = 0
-    for i, ch in enumerate(line):
-        if ch == "\t":
-            w = tabw - (x % tabw)
-            txt = ("→" + " " * (w - 1)) if show_ws else " " * w
-            yield i, x, w, txt, show_ws
-        elif ch == " " and show_ws:
-            w = 1
-            yield i, x, 1, "·", True
-        else:
-            o = ord(ch)
-            if o < 32 or o == 127:
-                w = 2
-                yield i, x, 2, ctrl_repr(ch), True
-            else:
-                w = char_width(ch)
-                yield i, x, w, ch, False
-        x += w
+    return cells_from(line, 0, 0, tabw, show_ws)
 
 
 def cells_from(line, start, x0, tabw, show_ws=False):
@@ -131,20 +150,12 @@ def cells_from(line, start, x0, tabw, show_ws=False):
     x = x0
     for i in range(start, len(line)):
         ch = line[i]
-        if ch == "\t":
-            w = tabw - (x % tabw)
-            yield i, x, w, (("→" + " " * (w - 1)) if show_ws else " " * w), show_ws
-        elif ch == " " and show_ws:
-            w = 1
-            yield i, x, 1, "·", True
-        else:
-            o = ord(ch)
-            if o < 32 or o == 127:
-                w = 2
-                yield i, x, 2, ctrl_repr(ch), True
-            else:
-                w = char_width(ch)
-                yield i, x, w, ch, False
+        if " " < ch < "\x7f":
+            yield i, x, 1, ch, False
+            x += 1
+            continue
+        w, txt, special = _cell(x, ch, tabw, show_ws)
+        yield i, x, w, txt, special
         x += w
 
 

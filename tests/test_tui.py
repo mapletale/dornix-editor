@@ -208,3 +208,19 @@ def test_terminal_types(term, tmp_path, termname):
     t.keys("Ёлка", F10, ESC, ESC)
     t.wait_for("Ёлка")
     t.quit()
+
+
+def test_show_invisible_characters(term, tmp_path):
+    f = tmp_path / "inv.txt"
+    f.write_text("a\u00a0b\u200bc\td\nend\n", encoding="utf-8")
+    t = term(f)
+    t.wait_for("end")
+    assert "a\u00a0b\u2666c" in t.text() or "a b\u2666c" in t.text()   # zero-width always marked
+    t.keys("\x1b[19;5~")                      # Ctrl+F8
+    t.wait_for("a\u00b0b\u2666c\u2192")
+    t.wait_for("end\u00b6")
+    t.wait_for("U+0061")
+    t.keys("\x1b[19;5~")
+    t.wait_for("Invisible characters: hidden")
+    assert "\u00b6" not in t.text()
+    t.quit()

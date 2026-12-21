@@ -89,6 +89,9 @@ HELP_EN = """\
                             a selected expression is calculated; otherwise a prompt
   Tools -> Add up numbers - sum, average, min, max of the numbers in a block
                             (a column block puts the total under the column)
+  Ctrl+F8                 - show invisible characters: · space, → tab, ° no-break
+                            space, ¶ line end; status bar shows the character code.
+                            Zero-width characters are always shown as ♦
   Ctrl+F3                 - hex view of the file (F5 offset, F7 text or hex search);
                             binary files offer hex view when opened
   View -> Ruler           - columns, tab stops and the right margin
@@ -193,6 +196,9 @@ HELP_RU = """\
                             выделенное выражение вычисляется; иначе - окно ввода
   Сервис -> Сложить числа - сумма, среднее, мин. и макс. чисел в блоке
                             (у колонного блока итог встаёт под колонкой)
+  Ctrl+F8                 - показать невидимые символы: · пробел, → табуляция,
+                            ° неразрывный пробел, ¶ конец строки; в строке
+                            состояния код символа. Символы нулевой ширины видны всегда: ♦
   Ctrl+F3                 - шестнадцатеричный просмотр файла (F5 смещение, F7 поиск);
                             двоичные файлы при открытии предлагается смотреть так
   Вид -> Линейка          - колонки, позиции табуляции и правая граница
@@ -296,6 +302,9 @@ HELP_FR = """\
   Alt+= ou Ctrl+F9        - calculatrice : "12*3+4 =" avant le curseur reçoit le
                             résultat ; une expression sélectionnée est calculée
   Outils -> Additionner   - somme, moyenne, min, max des nombres du bloc
+  Ctrl+F8                 - caractères invisibles : · espace, → tabulation,
+                            ° espace insécable, ¶ fin de ligne ; code du caractère
+                            dans la barre d'état. Largeur nulle toujours visible : ♦
   Ctrl+F3                 - vue hexadécimale (F5 position, F7 recherche) ; les
                             fichiers binaires la proposent à l'ouverture
   Affichage -> Règle      - colonnes, tabulations et marge droite
