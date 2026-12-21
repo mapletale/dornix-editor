@@ -5,8 +5,8 @@ import curses
 # роль -> (цвет текста, цвет фона, атрибуты). -1 = цвет терминала по умолчанию
 THEMES = {
     "modern": {
-        "title": "Современная тёмная",
-        "border": "round",
+        "title": "Modern dark",
+        "border": "single",
         "colors": {
             "text": (252, 235, ""), "curline": (255, 236, ""), "sel": (255, 24, ""),
             "linenum": (240, 235, ""), "linenum_cur": (214, 236, "b"),
@@ -30,7 +30,7 @@ THEMES = {
         },
     },
     "lexicon": {
-        "title": "Классика (Лексикон)",
+        "title": "Classic (Lexicon)",
         "border": "double",
         "colors": {
             "text": (15, 4, ""), "curline": (15, 4, "b"), "sel": (0, 6, ""),
@@ -55,8 +55,8 @@ THEMES = {
         },
     },
     "light": {
-        "title": "Светлая",
-        "border": "round",
+        "title": "Light",
+        "border": "single",
         "colors": {
             "text": (236, 255, ""), "curline": (232, 254, ""), "sel": (232, 153, ""),
             "linenum": (247, 255, ""), "linenum_cur": (25, 254, "b"),
@@ -80,7 +80,7 @@ THEMES = {
         },
     },
     "terminal": {
-        "title": "Цвета терминала",
+        "title": "Terminal colors",
         "border": "single",
         "colors": {
             "text": (-1, -1, ""), "curline": (-1, -1, "b"), "sel": (0, 7, ""),
@@ -159,6 +159,20 @@ def to8(n, is_bg):
     return best, bright
 
 
+_R, _B, _U = curses.A_REVERSE, curses.A_BOLD, curses.A_UNDERLINE
+# чёрно-белый терминал: инверсия для панелей и выделения, жирный для акцентов
+MONO = {
+    "curline": 0, "linenum_cur": _B, "special": _B, "special_cur": _B,
+    "menu": _R, "menu_hot": _R | _B | _U, "menu_sel": 0, "menu_sel_hot": _B | _U, "menu_dis": _R,
+    "status": _R, "status_hi": _R | _B, "status_acc": _B, "status_mod": _B,
+    "fkey_num": _B, "fkey_label": _R, "tabs": _R, "tab_active": _B, "tab_mod": _R | _B,
+    "dialog": 0, "dialog_border": _B, "dialog_title": _B, "dialog_hot": _B | _U,
+    "input": _U, "input_focus": _R, "button": 0, "button_sel": _R | _B,
+    "sel": _R, "list_sel": _R, "list_dir": _B, "list_sel_dir": _R | _B,
+    "error": _R | _B, "draw_cursor": _R, "match": _U,
+}
+
+
 class Palette:
     def __init__(self):
         self.attrs = {}
@@ -193,9 +207,7 @@ class Palette:
                     pass
                 pair += 1
             else:
-                if role in ("sel", "menu_sel", "list_sel", "list_sel_dir", "button_sel",
-                            "input_focus", "status_acc", "draw_cursor", "status", "menu"):
-                    attr |= curses.A_REVERSE
+                attr = MONO.get(role, 0)
             self.attrs[role] = attr
 
     def __getitem__(self, role):

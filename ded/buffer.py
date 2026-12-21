@@ -5,6 +5,7 @@ import tempfile
 import time
 
 from . import encodings
+from .i18n import _
 
 MERGEABLE = {"type", "space", "backspace", "delete", "draw"}
 UNDO_LIMIT = 5000
@@ -49,7 +50,7 @@ class Buffer:
 
     @property
     def name(self):
-        return os.path.basename(self.path) if self.path else "Без имени"
+        return os.path.basename(self.path) if self.path else _("Untitled")
 
     def __len__(self):
         return len(self.lines)

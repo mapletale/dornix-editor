@@ -18,7 +18,8 @@ DEFAULTS = {
     "fkey_bar": True,
     "mouse": True,
     "backup": False,
-    "cursor_shape": True,
+    "cursor": "block",
+    "language": "en",
 }
 
 

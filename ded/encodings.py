@@ -5,7 +5,7 @@ import codecs
 # (кодек python, отображаемое имя)
 ENCODINGS = [
     ("utf-8", "UTF-8"),
-    ("utf-8-sig", "UTF-8 с BOM"),
+    ("utf-8-sig", "UTF-8 with BOM"),
     ("cp1251", "Windows-1251"),
     ("koi8_r", "KOI8-R"),
     ("cp866", "CP866 (DOS)"),
@@ -31,7 +31,8 @@ def short_name(codec):
 
 
 def display_name(codec):
-    return _NAMES.get(codec, codec)
+    from .i18n import _
+    return _(_NAMES.get(codec, codec))
 
 
 def normalize(name):

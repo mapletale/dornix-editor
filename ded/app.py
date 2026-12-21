@@ -10,14 +10,15 @@ import time
 from . import __version__, boxdraw, clipboard, config, encodings
 from .buffer import Buffer
 from .document import Document, Settings
-from .helptext import HELP
+from .helptext import help_text
+from .i18n import _, N_, LANGUAGES, set_language, get_language
 from .keys import KeyReader
 from .textutil import cells, x_to_col, display_width
 from .themes import Palette, THEMES, THEME_ORDER
 from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
 
 MOVE_KEYS = {"Left", "Right", "Up", "Down", "Home", "End", "PgUp", "PgDn"}
-DRAW_STYLES = [(1, "одинарная ─"), (2, "двойная ═"), (0, "ластик")]
+DRAW_STYLES = [(1, N_("single ─")), (2, N_("double ═")), (0, N_("eraser"))]
 
 SYMBOLS = (
     "─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬╒╓╕╖╘╙╛╜╞╟╡╢╤╥╧╨╪╫"
@@ -118,7 +119,7 @@ class App:
                 except OSError:
                     pass
         if saved:
-            sys.stderr.write("ded: аварийное завершение. Несохранённые тексты записаны в:\n  "
+            sys.stderr.write(_("ded: crashed. Unsaved texts were written to:\n  ")
                              + "\n  ".join(saved) + "\n")
 
     def _main(self, scr):
@@ -168,14 +169,24 @@ class App:
             curses.mousemask(0)
             self._tty_write("\x1b[?1002l")
 
+    CURSORS = [("block", N_("Block (steady)")), ("blink_block", N_("Block (blinking)")),
+               ("underline", N_("Underline")), ("bar", N_("Vertical bar")),
+               ("terminal", N_("Terminal default"))]
+
     def _set_cursor_shape(self, shape):
-        if not self.cfg.get("cursor_shape", True) and shape is not None:
-            return
+        """Форма курсора: block, blink_block, underline, bar, None (как было в терминале)."""
+        if shape == "terminal":
+            shape = None
         if shape == self.cursor_shape:
             return
         self.cursor_shape = shape
-        seq = {None: "\x1b[0 q", "bar": "\x1b[6 q", "block": "\x1b[2 q",
-               "underline": "\x1b[4 q"}[shape]
+        if os.environ.get("TERM", "").startswith("linux"):
+            # консоль Linux понимает свой вариант: ESC [ ? N c
+            seq = {None: "\x1b[?0c", "block": "\x1b[?8c", "blink_block": "\x1b[?8c",
+                   "underline": "\x1b[?2c", "bar": "\x1b[?2c"}[shape]
+        else:
+            seq = {None: "\x1b[0 q", "block": "\x1b[2 q", "blink_block": "\x1b[1 q",
+                   "underline": "\x1b[4 q", "bar": "\x1b[6 q"}[shape]
         self._tty_write(seq)
 
     def _open_initial(self):
@@ -189,11 +200,11 @@ class App:
         for f in files:
             line = None
             if not os.path.exists(f) and ":" in f:
-                base, _, num = f.rpartition(":")
+                base, _x, num = f.rpartition(":")
                 if num.isdigit() and os.path.exists(base):
                     f, line = base, int(num)
             if os.path.isdir(f):
-                path = self.ui.file_dialog("Открыть файл", f)
+                path = self.ui.file_dialog(_("Open file"), f)
                 if path:
                     self.open_path(path)
                 continue
@@ -256,18 +267,18 @@ class App:
         buf = Buffer(path)
         if os.path.exists(path):
             if os.path.isdir(path):
-                p = self.ui.file_dialog("Открыть файл", path)
+                p = self.ui.file_dialog(_("Open file"), path)
                 return self.open_path(p) if p else None
             try:
                 buf.load(path, codec)
             except (OSError, LookupError) as e:
-                self.ui.message("Ошибка", "Не удалось открыть файл:\n%s\n%s" % (path, e), error=True)
+                self.ui.message(_("Error"), _("Cannot open file:\n%s\n%s") % (path, e), error=True)
                 return None
-            msg = "Открыт: %s (%s)" % (buf.name, encodings.short_name(buf.encoding))
+            msg = _("Opened: %s (%s)") % (buf.name, encodings.short_name(buf.encoding))
         else:
             if codec:
                 buf.encoding = codec
-            msg = "Новый файл: %s" % buf.name
+            msg = _("New file: %s") % buf.name
         d = Document(buf, self.settings)
         pos = self.state.position(path)
         if pos:
@@ -281,8 +292,8 @@ class App:
     def close_doc(self, doc=None):
         doc = doc or self.doc
         if doc.buf.modified:
-            r = self.ui.confirm("Закрыть", "Сохранить изменения в «%s»?" % doc.buf.name,
-                                (("&Да", "yes"), ("&Нет", "no"), ("&Отмена", None)), cancel=None)
+            r = self.ui.confirm(_("Close"), _("Save changes to \"%s\"?") % doc.buf.name,
+                                ((_("&Yes"), "yes"), (_("&No"), "no"), (_("&Cancel"), None)), cancel=None)
             if r is None:
                 return False
             if r == "yes" and not self.save_doc(doc):
@@ -314,23 +325,23 @@ class App:
             buf.encode()
         except UnicodeEncodeError as e:
             bad = e.object[e.start:e.end]
-            r = self.ui.confirm("Кодировка",
-                                "В кодировке %s нельзя записать символ «%s».\nСохранить в UTF-8?"
-                                % (encodings.short_name(buf.encoding), bad[:10]),
-                                (("&Да, в UTF-8", True), ("&Отмена", False)), cancel=False)
+            r = self.ui.confirm(_("Encoding"),
+                                _("Character \"%(ch)s\" cannot be written in %(enc)s.\nSave as UTF-8?")
+                                % {"enc": encodings.short_name(buf.encoding), "ch": bad[:10]},
+                                ((_("&Yes, UTF-8"), True), (_("&Cancel"), False)), cancel=False)
             if not r:
                 return False
             buf.encoding = "utf-8"
         try:
             buf.save(target, backup=self.cfg["backup"])
         except OSError as e:
-            r = self.ui.confirm("Ошибка записи", "Не удалось сохранить файл:\n%s\n%s\n\nСохранить под другим именем?"
-                                % (target, e.strerror or e), (("&Да", True), ("&Нет", False)), cancel=False)
+            r = self.ui.confirm(_("Write error"), _("Cannot save file:\n%s\n%s\n\nSave under another name?")
+                                % (target, e.strerror or e), ((_("&Yes"), True), (_("&No"), False)), cancel=False)
             if r:
                 return self.save_as(doc)
             return False
         self.state.touch(target, (doc.r, doc.c))
-        self.message("Сохранено: %s  (%d стр., %s)" % (buf.name, len(buf.lines),
+        self.message(_("Saved: %s  (%d lines, %s)") % (buf.name, len(buf.lines),
                                                       encodings.short_name(buf.encoding)))
         return True
 
@@ -338,11 +349,11 @@ class App:
         doc = doc or self.doc
         d = os.path.dirname(doc.buf.path) if doc.buf.path else os.getcwd()
         name = os.path.basename(doc.buf.path) if doc.buf.path else ""
-        path = self.ui.file_dialog("Сохранить как", d, name, must_exist=False)
+        path = self.ui.file_dialog(_("Save as"), d, name, must_exist=False)
         if not path:
             return False
         if os.path.exists(path) and path != doc.buf.path:
-            if not self.ui.confirm("Сохранить как", "Файл «%s» уже существует.\nЗаменить?"
+            if not self.ui.confirm(_("Save as"), _("File \"%s\" already exists.\nReplace it?")
                                    % os.path.basename(path), cancel=False):
                 return False
         return self.save_doc(doc, path)
@@ -379,7 +390,7 @@ class App:
         H, W = self.layout()
         if H < 4 or W < 20:
             scr.erase()
-            self.ui.put(0, 0, "Окно слишком мало", 0)
+            self.ui.put(0, 0, _("Window too small"), 0)
             scr.refresh()
             return
         self.draw_menubar(W)
@@ -397,28 +408,32 @@ class App:
         if self.fkey_y is not None:
             self.draw_fkeys(W)
         if show_cursor:
-            if self.draw_mode:
-                self._set_cursor_shape("block")
-            else:
-                self._set_cursor_shape("block" if self.doc.overwrite else "bar")
+            self._set_cursor_shape(self.cfg["cursor"])
             self.ui.refresh(cur)
 
     def draw_menubar(self, W):
         p = self.pal
         self.ui.fill(0, 0, W, p["menu"])
-        x = 1
+        titles = [parse_hot(t)[0] for t, _x in self.menus]
+        total = sum(display_width(t) for t in titles)
+        right = time.strftime("%H:%M")
+        # отступы сжимаются на узком экране; часы и имя - только если есть место
+        pad = 2 if total + 2 * len(titles) + 1 <= W - len(right) - 2 else 1
+        show_clock = total + pad * len(titles) + 1 <= W - len(right) - 2
+        x = 0 if pad == 1 else 1
         self.menu_x = []
-        for title, _ in self.menus:
-            text, _ = parse_hot(title)
-            w = display_width(text) + 2
-            self.ui.put_hot(0, x + 1, title, p["menu"], p["menu_hot"])
+        for title, _x in self.menus:
+            text = parse_hot(title)[0]
+            w = display_width(text) + pad
+            if x + w > W:
+                break
+            self.ui.put_hot(0, x + pad // 2 + (pad == 1), title, p["menu"], p["menu_hot"])
             self.menu_x.append((x, x + w))
             x += w
-        right = time.strftime("%H:%M")
-        self.ui.put(0, W - len(right) - 1, right, p["menu"])
-        name = "ded"
-        if W - x > 20:
-            self.ui.put(0, W - len(right) - 6, name, p["menu_dis"])
+        if show_clock:
+            self.ui.put(0, W - len(right) - 1, right, p["menu"])
+            if W - x > len(right) + 8:
+                self.ui.put(0, W - len(right) - 6, "ded", p["menu_dis"])
 
     def draw_tabs(self, W):
         p = self.pal
@@ -427,9 +442,9 @@ class App:
         items = []
         for i, d in enumerate(self.docs):
             label = " %s%s %s " % ("%d:" % (i + 1) if i < 9 else "", d.buf.name,
-                                   "●" if d.buf.modified else "")
+                                   "*" if d.buf.modified else "")
             items.append((label.rstrip() + " ", d))
-        widths = [display_width(l) + 1 for l, _ in items]
+        widths = [display_width(l) + 1 for l, _x in items]
         act = self.docs.index(self.doc) if self.doc in self.docs else 0
         start = 0
         while sum(widths[start:act + 1]) > W and start < act:
@@ -441,8 +456,8 @@ class App:
             a = p["tab_active"] if d is self.doc else p["tabs"]
             n = self.ui.put(y, x, label, a)
             if d.buf.modified:
-                idx = label.rfind("●")
-                self.ui.put(y, x + display_width(label[:idx]), "●",
+                idx = label.rfind("*")
+                self.ui.put(y, x + display_width(label[:idx]), "*",
                             p["tab_mod"] if d is not self.doc else p["tab_active"] | 0)
             self.tab_x.append((x, x + n, d))
             x += n
@@ -455,7 +470,7 @@ class App:
         p = self.pal
         d = self.panes[1].doc
         self.ui.fill(self.divider_y, 0, W, p["status"])
-        self.ui.put(self.divider_y, 1, "━" * 2 + " " + d.buf.name + " ", p["status"])
+        self.ui.put(self.divider_y, 1, "══ " + d.buf.name + " ", p["status"])
 
     def _scroll_to_cursor(self, pane):
         d = pane.doc
@@ -584,21 +599,27 @@ class App:
         d = self.doc
         b = d.buf
         self.ui.fill(y, 0, W, p["status"])
-        parts = []
+        parts = []   # (текст, цвет, приоритет: чем больше, тем раньше убираем на узком экране)
         if self.draw_mode:
-            parts.append((" РАМКИ: %s " % DRAW_STYLES[self.draw_style][1], p["status_acc"]))
+            parts.append((_(" BOX: %s ") % _(DRAW_STYLES[self.draw_style][1]), p["status_acc"], 1))
         if d.has_sel():
-            text, _ = d.sel_text()
+            text, _x = d.sel_text()
             nl = text.count("\n") + 1
-            parts.append((" %s: %d стр %d симв " % ("Колонка" if d.colsel else "Блок", nl, len(text)),
-                          p["status_hi"]))
-        parts.append((" Стр %d/%d  Кол %d " % (d.r + 1, len(d.lines), d.vx() + 1), p["status_hi"]))
-        parts.append((" " + encodings.short_name(b.encoding) + " ", p["status"]))
-        parts.append((" " + {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}[b.eol] + " ", p["status"]))
-        parts.append((" ЗАМ " if d.overwrite else " ВСТ ", p["status"]))
+            parts.append((_(" %s: %d ln %d ch ") % (_("Column") if d.colsel else _("Block"), nl, len(text)),
+                          p["status_hi"], 4))
+        parts.append((_(" Ln %d/%d  Col %d ") % (d.r + 1, len(d.lines), d.vx() + 1), p["status_hi"], 0))
+        parts.append((" " + encodings.short_name(b.encoding) + " ", p["status"], 3))
+        parts.append((" " + {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}[b.eol] + " ", p["status"], 5))
+        parts.append((_(" OVR ") if d.overwrite else _(" INS "), p["status"], 2))
         if self.settings.auto_wrap:
-            parts.append((" ПЕРЕНОС ", p["status"]))
-        rw = sum(display_width(t) for t, _ in parts)
+            parts.append((_(" WRAP "), p["status"], 6))
+        while sum(display_width(t) for t, _a, _p in parts) > W - 12 and len(parts) > 1:
+            worst = max(range(len(parts)), key=lambda i: parts[i][2])
+            if parts[worst][2] == 0:
+                break
+            parts.pop(worst)
+        parts = [(t, a_) for t, a_, _p in parts]
+        rw = sum(display_width(t) for t, _x in parts)
         # левая часть: сообщение или имя файла
         lw = W - rw - 1
         if self.msg and lw > 5:
@@ -607,10 +628,10 @@ class App:
         elif lw > 5:
             x = 1
             if b.modified:
-                x += self.ui.put(y, x, " ИЗМ ", p["status_mod"]) + 1
+                x += self.ui.put(y, x, _(" MOD "), p["status_mod"]) + 1
             if b.readonly:
-                x += self.ui.put(y, x, " ТОЛЬКО ЧТЕНИЕ ", p["status_mod"]) + 1
-            name = b.path or "Без имени"
+                x += self.ui.put(y, x, _(" READ-ONLY "), p["status_mod"]) + 1
+            name = b.path or _("Untitled")
             home = os.path.expanduser("~")
             if name.startswith(home + os.sep):
                 name = "~" + name[len(home):]
@@ -619,10 +640,10 @@ class App:
         for t, a in parts:
             x += self.ui.put(y, x, t, a)
 
-    FKEYS = [("1", "Помощь", "help"), ("2", "Сохран", "save"), ("3", "Открыть", "open"),
-             ("4", "Рамки", "draw_mode"), ("5", "Строка", "goto"), ("6", "Окно", "next_doc"),
-             ("7", "Поиск", "find"), ("8", "УдСтр", "delete_line"), ("9", "Абзац", "format_para"),
-             ("10", "Меню", "menu")]
+    FKEYS = [("1", N_("Help"), "help"), ("2", N_("Save"), "save"), ("3", N_("Open"), "open"),
+             ("4", N_("Box"), "draw_mode"), ("5", N_("Goto"), "goto"), ("6", N_("Window"), "next_doc"),
+             ("7", N_("Search"), "find"), ("8", N_("DelLn"), "delete_line"), ("9", N_("Para"), "format_para"),
+             ("10", N_("Menu"), "menu")]
 
     def draw_fkeys(self, W):
         p = self.pal
@@ -636,7 +657,7 @@ class App:
             w = slot if i < n - 1 else W - x
             self.ui.put(y, x, num, p["fkey_num"])
             self.ui.fill(y, x + len(num), w - len(num) - (1 if i < n - 1 else 0), p["fkey_label"])
-            self.ui.put(y, x + len(num), label, p["fkey_label"], w - len(num) - 1)
+            self.ui.put(y, x + len(num), _(label), p["fkey_label"], w - len(num) - 1)
             self.fkey_x.append((x, x + w, cmd))
 
     # ================================================================ цикл
@@ -648,7 +669,7 @@ class App:
                 continue
             self._dispatch(k)
             # обрабатываем накопившиеся нажатия без перерисовки - быстро при автоповторе
-            for _ in range(200):
+            for _i in range(200):
                 if not self.running:
                     break
                 k = self.keys.read(0)
@@ -662,7 +683,7 @@ class App:
         try:
             self.handle(k)
         except Exception as e:  # редактор не должен падать из-за ошибки команды
-            self.message("Ошибка: %s" % e, error=True)
+            self.message(_("Error: %s") % e, error=True)
             if os.environ.get("DED_DEBUG"):
                 raise
 
@@ -692,10 +713,9 @@ class App:
             return self.execute(cmd)
         if k.startswith("M-") and len(k) == 3:
             # Alt+буква открывает меню
-            for i, (title, _) in enumerate(self.menus):
-                t, hi = parse_hot(title)
-                if MENU_ALT[i] == k[2]:
-                    return self.run_menu(i)
+            i = self._menu_for_alt(k[2])
+            if i is not None:
+                return self.run_menu(i)
             if k[2].isdigit():
                 n = int(k[2])
                 if n == 0:
@@ -719,7 +739,7 @@ class App:
                 return
             d.clear_sel()
             return
-        self.message("Клавиша %s не назначена" % k)
+        self.message(_("Key %s is not assigned") % k)
 
     def _move(self, base, mods):
         d = self.doc
@@ -806,7 +826,7 @@ class App:
     # ================================================================ мышь
     def on_mouse(self):
         try:
-            _, mx, my, _, bs = curses.getmouse()
+            _id, mx, my, _z, bs = curses.getmouse()
         except curses.error:
             return
         pressed = bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)
@@ -887,77 +907,88 @@ class App:
     # ================================================================ меню
     def _build_menus(self):
         return [
-            ("&Файл", [
-                ("&Новый", "C-n", "new"), ("&Открыть…", "F3", "open"),
-                ("Последние &файлы…", "", "recent"), None,
-                ("&Сохранить", "F2", "save"), ("Сохранить &как…", "S-F2", "save_as"),
-                ("Сохранить &все", "", "save_all"), None,
-                ("&Кодировка при сохранении…", "", "set_encoding"),
-                ("П&еречитать в кодировке…", "", "reload_encoding"),
-                ("Конец &строк (LF/CRLF)…", "", "set_eol"), None,
-                ("Вставить &файл…", "", "insert_file"), ("Записать &блок в файл…", "", "write_block"),
-                ("С&татистика", "", "stats"), None,
-                ("&Закрыть окно", "C-w", "close"), ("В&ыход", "M-x", "quit"),
+            (_("&File"), [
+                (_("&New"), "C-n", "new"), (_("&Open..."), "F3", "open"),
+                (_("&Recent files..."), "", "recent"), None,
+                (_("&Save"), "F2", "save"), (_("Save &as..."), "S-F2", "save_as"),
+                (_("Sa&ve all"), "", "save_all"), None,
+                (_("&Encoding for saving..."), "", "set_encoding"),
+                (_("Re&load with encoding..."), "", "reload_encoding"),
+                (_("Line en&dings (LF/CRLF)..."), "", "set_eol"), None,
+                (_("&Insert file..."), "", "insert_file"), (_("&Write block to file..."), "", "write_block"),
+                (_("S&tatistics"), "", "stats"), None,
+                (_("&Close window"), "C-w", "close"), (_("E&xit"), "M-x", "quit"),
             ]),
-            ("&Правка", [
-                ("&Отменить", "C-z", "undo"), ("&Повторить", "C-y", "redo"), None,
-                ("&Вырезать", "C-x", "cut"), ("&Копировать", "C-c", "copy"),
-                ("Вст&авить", "C-v", "paste"), ("Выделить &всё", "C-a", "select_all"), None,
-                ("&Удалить строку", "F8", "delete_line"), ("&Дублировать строку", "C-d", "duplicate"),
-                ("Строку в&верх", "M-Up", "line_up"), ("Строку в&низ", "M-Down", "line_down"),
-                ("Удалить до &конца строки", "C-e", "delete_eol"), None,
-                ("&Таблица символов…", "C-t", "symbols"),
-                ("Режим &замены", "Ins", "toggle_overwrite"),
+            (_("&Edit"), [
+                (_("&Undo"), "C-z", "undo"), (_("&Redo"), "C-y", "redo"), None,
+                (_("Cu&t"), "C-x", "cut"), (_("&Copy"), "C-c", "copy"),
+                (_("&Paste"), "C-v", "paste"), (_("Select &all"), "C-a", "select_all"), None,
+                (_("&Delete line"), "F8", "delete_line"), (_("Dup&licate line"), "C-d", "duplicate"),
+                (_("Mo&ve line up"), "M-Up", "line_up"), (_("Move line do&wn"), "M-Down", "line_down"),
+                (_("Delete to &end of line"), "C-e", "delete_eol"), None,
+                (_("&Symbol table..."), "C-t", "symbols"),
+                (_("&Overwrite mode"), "Ins", "toggle_overwrite"),
             ]),
-            ("П&оиск", [
-                ("&Найти…", "F7", "find"), ("Искать &дальше", "S-F7", "find_next"),
-                ("Искать &назад", "M-F7", "find_prev"), ("&Заменить…", "C-r", "replace"), None,
-                ("&Перейти к строке…", "F5", "goto"), ("Парная &скобка", "C-]", "match_bracket"),
+            (_("&Search"), [
+                (_("&Find..."), "F7", "find"), (_("Find &next"), "S-F7", "find_next"),
+                (_("Find &previous"), "M-F7", "find_prev"), (_("&Replace..."), "C-r", "replace"), None,
+                (_("&Go to line..."), "F5", "goto"), (_("Matching &bracket"), "C-]", "match_bracket"),
             ]),
-            ("&Блок", [
-                ("Выделить &слово", "", "select_word"), ("Выделить с&троку", "", "select_line"),
-                ("&Колонный блок", "M-c", "toggle_column"), None,
-                ("Сдвинуть в&право", "Tab", "indent"), ("Сдвинуть в&лево", "S-Tab", "unindent"), None,
-                ("&ВЕРХНИЙ РЕГИСТР", "M-u", "upper"), ("&нижний регистр", "M-l", "lower"),
-                ("Каждое &Слово С Заглавной", "M-t", "title"),
-                ("Как в &предложении", "", "sentence"), ("&иНВЕРСИЯ рЕГИСТРА", "", "swapcase"), None,
-                ("&Сортировать строки", "", "sort"), ("Сортировать &обратно", "", "sort_rev"),
-                ("Убрать пробелы в &концах строк", "", "strip"), None,
-                ("&Рамка вокруг блока", "C-b", "draw_box"),
-                ("Рамка двойной &линией", "", "draw_box2"),
+            (_("&Block"), [
+                (_("Select &word"), "", "select_word"), (_("Select &line"), "", "select_line"),
+                (_("&Column block"), "M-c", "toggle_column"), None,
+                (_("Indent &right"), "Tab", "indent"), (_("Indent l&eft"), "S-Tab", "unindent"), None,
+                (_("&UPPER CASE"), "M-u", "upper"), (_("l&ower case"), "M-l", "lower"),
+                (_("&Title Case"), "M-t", "title"),
+                (_("&Sentence case"), "", "sentence"), (_("to&GGLE cASE"), "", "swapcase"), None,
+                (_("Sort li&nes"), "", "sort"), (_("Sort re&versed"), "", "sort_rev"),
+                (_("Strip trailing s&paces"), "", "strip"), None,
+                (_("&Box around block"), "C-b", "draw_box"),
+                (_("Double-line bo&x"), "", "draw_box2"),
             ]),
-            ("Фо&рмат", [
-                ("&Форматировать абзац", "F9", "format_para"),
-                ("Абзац по &ширине", "S-F9", "format_para_justify"),
-                ("Форматировать &весь текст", "", "format_all"), None,
-                ("По &левому краю", "", "align_left"), ("По &центру", "", "align_center"),
-                ("По &правому краю", "", "align_right"), ("По ш&ирине", "", "align_justify"), None,
-                ("Правая &граница…", "", "set_margin"),
-                ("&Автоперенос при вводе", "", "toggle_wrap"),
-                ("Авто&отступ", "", "toggle_indent"),
-                ("&Табуляция: ширина…", "", "set_tab"),
-                ("Пробелы вместо &Tab", "", "toggle_expand"),
+            (_("F&ormat"), [
+                (_("&Format paragraph"), "F9", "format_para"),
+                (_("&Justify paragraph"), "S-F9", "format_para_justify"),
+                (_("Format &all text"), "", "format_all"), None,
+                (_("Align &left"), "", "align_left"), (_("Align &center"), "", "align_center"),
+                (_("Align &right"), "", "align_right"), (_("Justify li&nes"), "", "align_justify"), None,
+                (_("Right &margin..."), "", "set_margin"),
+                (_("Auto &wrap while typing"), "", "toggle_wrap"),
+                (_("Auto &indent"), "", "toggle_indent"),
+                (_("&Tab width..."), "", "set_tab"),
+                (_("&Spaces instead of Tab"), "", "toggle_expand"),
             ]),
-            ("&Вид", [
-                ("&Номера строк", "", "toggle_numbers"),
-                ("Подсветка &текущей строки", "", "toggle_curline"),
-                ("Показывать &пробелы", "", "toggle_ws"),
-                ("Линия правой &границы", "", "toggle_margin"),
-                ("Строка &функциональных клавиш", "", "toggle_fkeys"), None,
-                ("&Рисование рамок", "F4", "draw_mode"), None,
-                ("Цветовая &тема…", "", "theme"), ("&Мышь", "", "toggle_mouse"),
-                ("&Форма курсора", "", "toggle_cursor"),
-                ("Резервные &копии (файл~)", "", "toggle_backup"),
+            (_("&View"), [
+                (_("Line &numbers"), "", "toggle_numbers"),
+                (_("Highlight &current line"), "", "toggle_curline"),
+                (_("Show &whitespace"), "", "toggle_ws"),
+                (_("Right margin &guide"), "", "toggle_margin"),
+                (_("&Function key bar"), "", "toggle_fkeys"), None,
+                (_("&Draw frames"), "F4", "draw_mode"), None,
+                (_("Color &theme..."), "", "theme"), (_("&Mouse"), "", "toggle_mouse"),
+                (_("Cursor &shape..."), "", "cursor_shape"),
+                (_("&Backup copies (file~)"), "", "toggle_backup"), None,
+                (_("&Language..."), "", "language"),
             ]),
-            ("О&кна", [
-                ("&Следующее", "F6", "next_doc"), ("&Предыдущее", "S-F6", "prev_doc"),
-                ("Сп&исок окон…", "M-0", "window_list"), None,
-                ("&Разделить экран", "C-\\", "split"), ("&Другая половина", "F12", "other_pane"),
+            (_("&Window"), [
+                (_("&Next"), "F6", "next_doc"), (_("&Previous"), "S-F6", "prev_doc"),
+                (_("&List of windows..."), "M-0", "window_list"), None,
+                (_("&Split screen"), "C-\\", "split"), (_("&Other half"), "F12", "other_pane"),
             ]),
-            ("&Справка", [
-                ("&Клавиши", "F1", "help"), ("&О программе", "", "about"),
+            (_("&Help"), [
+                (_("&Keys"), "F1", "help"), (_("&About"), "", "about"),
             ]),
         ]
+
+    def _menu_for_alt(self, ch):
+        """Номер меню для Alt+буква: сначала подсвеченная буква текущего языка, затем английская."""
+        for i, (title, _items) in enumerate(self.menus):
+            t, hi = parse_hot(title)
+            if hi >= 0 and hot_match(ch, t[hi]):
+                return i
+        if ch in MENU_ALT:
+            return MENU_ALT.index(ch)
+        return None
 
     def _checked(self, cmd):
         c = self.cfg
@@ -966,7 +997,7 @@ class App:
             "toggle_numbers": c["line_numbers"], "toggle_curline": c["highlight_line"],
             "toggle_ws": c["show_whitespace"], "toggle_margin": c["show_margin"],
             "toggle_fkeys": c["fkey_bar"], "toggle_mouse": c["mouse"],
-            "toggle_backup": c["backup"], "toggle_cursor": c["cursor_shape"],
+            "toggle_backup": c["backup"],
             "toggle_wrap": s.auto_wrap, "toggle_indent": s.auto_indent,
             "toggle_expand": s.expand_tabs, "toggle_overwrite": self.doc.overwrite,
             "toggle_column": self.doc.colsel and self.doc.has_sel(),
@@ -975,6 +1006,7 @@ class App:
 
     def run_menu(self, mi, item=None):
         sel = 0 if item is None else item
+        mtop = 0
         while True:
             title, items = self.menus[mi]
             if len(items) + 3 > self.scr.getmaxyx()[0]:
@@ -984,7 +1016,7 @@ class App:
                 sel = (sel + 1) % len(items)
             self.draw(show_cursor=False)
             p = self.pal
-            a, b = self.menu_x[mi]
+            a, b = self.menu_x[mi] if mi < len(self.menu_x) else (max(0, self.scr.getmaxyx()[1] - 12), self.scr.getmaxyx()[1])
             self.ui.fill(0, a, b - a, p["menu_sel"])
             self.ui.put_hot(0, a + 1, title, p["menu_sel"], p["menu_sel_hot"])
             # выпадающее меню
@@ -997,14 +1029,24 @@ class App:
                 rows.append((label, _key_label(key), cmd))
             lw = max(display_width(parse_hot(r[0])[0]) for r in rows if r) + 4
             kw = max((display_width(r[1]) for r in rows if r), default=0)
-            w = lw + kw + 4
-            h = len(rows) + 2
             H, W = self.scr.getmaxyx()
+            w = min(lw + kw + 4, W)
+            vis = max(1, min(len(rows), H - 3))
+            if sel < mtop:
+                mtop = sel
+            if sel >= mtop + vis:
+                mtop = sel - vis + 1
+            h = vis + 2
             x = min(a, max(0, W - w - 2))
             y = 1
             self.ui.frame(y, x, h, w, attr=p["menu"], border_attr=p["menu"])
-            for i, r in enumerate(rows):
-                yy = y + 1 + i
+            if mtop > 0:
+                self.ui.put(y, x + w - 3, "\u2191", p["menu_hot"])
+            if mtop + vis < len(rows):
+                self.ui.put(y + h - 1, x + w - 3, "\u2193", p["menu_hot"])
+            for i in range(mtop, mtop + vis):
+                r = rows[i]
+                yy = y + 1 + i - mtop
                 if r is None:
                     self.ui.put(yy, x, p.border[6] + "─" * (w - 2) + p.border[7], p["menu"])
                     continue
@@ -1015,7 +1057,7 @@ class App:
                 self.ui.fill(yy, x + 1, w - 2, attr)
                 chk = self._checked(cmd)
                 if chk is not None:
-                    self.ui.put(yy, x + 1, "✓" if chk else " ", hot if chk else attr)
+                    self.ui.put(yy, x + 1, "\u221a" if chk else " ", hot if chk else attr)
                 self.ui.put_hot(yy, x + 3, label, attr, hot)
                 if key:
                     self.ui.put(yy, x + w - 2 - display_width(key), key, attr)
@@ -1025,10 +1067,10 @@ class App:
                 return
             if k == "Left":
                 mi = (mi - 1) % len(self.menus)
-                sel = 0
+                sel = mtop = 0
             elif k == "Right":
                 mi = (mi + 1) % len(self.menus)
-                sel = 0
+                sel = mtop = 0
             elif k == "Up":
                 sel = (sel - 1) % len(items)
                 while items[sel] is None:
@@ -1045,7 +1087,7 @@ class App:
                 return self.execute(items[sel][2])
             elif k == "Mouse":
                 try:
-                    _, mx, my, _, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = curses.getmouse()
                 except curses.error:
                     continue
                 click = bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED | curses.BUTTON1_RELEASED)
@@ -1058,16 +1100,16 @@ class App:
                                 return
                             mi, sel = i, 0
                     continue
-                if y + 1 <= my < y + 1 + len(rows) and x <= mx < x + w:
-                    i = my - y - 1
+                if y + 1 <= my < y + 1 + vis and x <= mx < x + w:
+                    i = my - y - 1 + mtop
                     if rows[i] is not None:
                         if bs & curses.BUTTON1_RELEASED or bs & curses.BUTTON1_CLICKED:
                             return self.execute(rows[i][2])
                         sel = i
                 elif bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
                     return
-            elif k.startswith("M-") and len(k) == 3 and k[2] in MENU_ALT:
-                mi = MENU_ALT.index(k[2])
+            elif k.startswith("M-") and len(k) == 3 and self._menu_for_alt(k[2]) is not None:
+                mi = self._menu_for_alt(k[2])
                 sel = 0
             elif len(k) == 1:
                 for i, it in enumerate(items):
@@ -1081,7 +1123,7 @@ class App:
     def execute(self, cmd):
         fn = getattr(self, "cmd_" + cmd, None)
         if fn is None:
-            self.message("Неизвестная команда: %s" % cmd, error=True)
+            self.message(_("Unknown command: %s") % cmd, error=True)
             return
         return fn()
 
@@ -1093,7 +1135,7 @@ class App:
 
     def cmd_open(self):
         d = os.path.dirname(self.doc.buf.path) if self.doc.buf.path else os.getcwd()
-        path = self.ui.file_dialog("Открыть файл", d)
+        path = self.ui.file_dialog(_("Open file"), d)
         if path:
             self.open_path(path)
 
@@ -1105,9 +1147,9 @@ class App:
             show = "~" + pth[len(home):] if pth.startswith(home + os.sep) else pth
             items.append(show)
         if not items:
-            self.message("Список последних файлов пуст")
+            self.message(_("No recent files"))
             return
-        i = self.ui.choose("Последние файлы", items, filterable=True)
+        i = self.ui.choose(_("Recent files"), items, filterable=True)
         if i is not None:
             self.open_path(paths[i])
 
@@ -1124,84 +1166,84 @@ class App:
                 self.show_doc(d)
                 if self.save_doc(d):
                     n += 1
-        self.message("Сохранено файлов: %d" % n)
+        self.message(_("Files saved: %d") % n)
 
     def _choose_encoding(self, title, current):
         items = [name for _, name in encodings.ENCODINGS]
-        codes = [c for c, _ in encodings.ENCODINGS]
+        codes = [c for c, _x in encodings.ENCODINGS]
         sel = codes.index(current) if current in codes else 0
         i = self.ui.choose(title, items, sel)
         return None if i is None else codes[i]
 
     def cmd_set_encoding(self):
-        c = self._choose_encoding("Сохранять в кодировке", self.doc.buf.encoding)
+        c = self._choose_encoding(_("Save with encoding"), self.doc.buf.encoding)
         if c:
             self.doc.buf.encoding = c
-            self.message("Кодировка при сохранении: %s (нажмите F2)" % encodings.display_name(c))
+            self.message(_("Encoding for saving: %s (press F2)") % encodings.display_name(c))
 
     def cmd_reload_encoding(self):
         b = self.doc.buf
         if not b.path or not os.path.exists(b.path):
-            self.message("Файл ещё не сохранён на диске", error=True)
+            self.message(_("The file is not saved on disk yet"), error=True)
             return
-        c = self._choose_encoding("Перечитать в кодировке", b.encoding)
+        c = self._choose_encoding(_("Reload with encoding"), b.encoding)
         if not c:
             return
-        if b.modified and not self.ui.confirm("Перечитать", "Несохранённые изменения пропадут. Продолжить?",
+        if b.modified and not self.ui.confirm(_("Reload"), _("Unsaved changes will be lost. Continue?"),
                                               cancel=False):
             return
         pos = self.doc.cursor
         b.load(b.path, c)
         self.doc.clear_sel()
         self.doc.set_cursor(*pos)
-        self.message("Перечитано в %s" % encodings.display_name(c))
+        self.message(_("Reloaded as %s") % encodings.display_name(c))
 
     def cmd_set_eol(self):
-        opts = [("\n", "LF — Unix, Linux, macOS"), ("\r\n", "CRLF — Windows, DOS"), ("\r", "CR — старый Mac")]
+        opts = [("\n", "LF - Unix, Linux, macOS"), ("\r\n", "CRLF - Windows, DOS"), ("\r", _("CR - classic Mac"))]
         cur = [o[0] for o in opts].index(self.doc.buf.eol)
-        i = self.ui.choose("Конец строк", [o[1] for o in opts], cur)
+        i = self.ui.choose(_("Line endings"), [o[1] for o in opts], cur)
         if i is not None and opts[i][0] != self.doc.buf.eol:
             self.doc.buf.eol = opts[i][0]
             # отметить документ изменённым
             self.doc.buf.saved_id = -1
-            self.message("Конец строк: %s" % opts[i][1].split(" ")[0])
+            self.message(_("Line endings: %s") % opts[i][1].split(" ")[0])
 
     def cmd_insert_file(self):
         d = os.path.dirname(self.doc.buf.path) if self.doc.buf.path else os.getcwd()
-        path = self.ui.file_dialog("Вставить файл", d)
+        path = self.ui.file_dialog(_("Insert file"), d)
         if not path:
             return
         try:
             tmp = Buffer()
             tmp.load(path)
         except OSError as e:
-            self.ui.message("Ошибка", str(e), error=True)
+            self.ui.message(_("Error"), str(e), error=True)
             return
         self.doc.insert_text(tmp.text(), "paste")
-        self.message("Вставлен файл %s" % os.path.basename(path))
+        self.message(_("Inserted file %s") % os.path.basename(path))
 
     def cmd_write_block(self):
-        text, _ = self.doc.sel_text()
+        text, _x = self.doc.sel_text()
         if not text:
-            self.message("Нет выделенного блока", error=True)
+            self.message(_("No block selected"), error=True)
             return
         d = os.path.dirname(self.doc.buf.path) if self.doc.buf.path else os.getcwd()
-        path = self.ui.file_dialog("Записать блок в файл", d, must_exist=False)
+        path = self.ui.file_dialog(_("Write block to file"), d, must_exist=False)
         if not path:
             return
         mode = "w"
         if os.path.exists(path):
-            r = self.ui.confirm("Записать блок", "Файл существует.",
-                                (("&Заменить", "w"), ("&Дописать", "a"), ("&Отмена", None)), cancel=None)
+            r = self.ui.confirm(_("Write block"), _("File exists."),
+                                ((_("&Replace"), "w"), (_("A&ppend"), "a"), (_("&Cancel"), None)), cancel=None)
             if r is None:
                 return
             mode = r
         try:
             with open(path, mode, encoding=self.doc.buf.encoding, newline="") as f:
                 f.write(text.replace("\n", self.doc.buf.eol))
-            self.message("Блок записан в %s" % os.path.basename(path))
+            self.message(_("Block written to %s") % os.path.basename(path))
         except (OSError, UnicodeEncodeError) as e:
-            self.ui.message("Ошибка", str(e), error=True)
+            self.ui.message(_("Error"), str(e), error=True)
 
     def cmd_stats(self):
         lines, words, chars = self.doc.stats()
@@ -1210,8 +1252,8 @@ class App:
             size = len(b.encode())
         except UnicodeEncodeError:
             size = len(b.text().encode("utf-8"))
-        self.ui.message("Статистика",
-                        "Строк: %d\nСлов: %d\nСимволов: %d\nБез пробелов: %d\nРазмер: %d байт\nКодировка: %s"
+        self.ui.message(_("Statistics"),
+                        _("Lines: %d\nWords: %d\nCharacters: %d\nWithout spaces: %d\nSize: %d bytes\nEncoding: %s")
                         % (lines, words, chars, sum(1 for ch in b.text() if not ch.isspace()), size,
                            encodings.display_name(b.encoding)))
 
@@ -1223,8 +1265,8 @@ class App:
             if d.buf.modified:
                 self.show_doc(d)
                 self.draw()
-                r = self.ui.confirm("Выход", "Сохранить изменения в «%s»?" % d.buf.name,
-                                    (("&Да", "yes"), ("&Нет", "no"), ("&Отмена", None)), cancel=None)
+                r = self.ui.confirm(_("Exit"), _("Save changes to \"%s\"?") % d.buf.name,
+                                    ((_("&Yes"), "yes"), (_("&No"), "no"), (_("&Cancel"), None)), cancel=None)
                 if r is None:
                     return
                 if r == "yes" and not self.save_doc(d):
@@ -1236,11 +1278,11 @@ class App:
     # --- правка
     def cmd_undo(self):
         if not self.doc.undo():
-            self.message("Нечего отменять")
+            self.message(_("Nothing to undo"))
 
     def cmd_redo(self):
         if not self.doc.redo():
-            self.message("Нечего повторять")
+            self.message(_("Nothing to redo"))
 
     def cmd_copy(self):
         d = self.doc
@@ -1251,7 +1293,7 @@ class App:
             text, col = d.sel_text()
         self.clip = (text, col)
         clipboard.copy(text)
-        self.message("Скопировано: %d симв." % len(text))
+        self.message(_("Copied: %d chars") % len(text))
 
     def cmd_cut(self):
         d = self.doc
@@ -1274,7 +1316,7 @@ class App:
         if sys_text is not None and sys_text != text and sys_text != "":
             text, col = sys_text, False
         if not text:
-            self.message("Буфер обмена пуст")
+            self.message(_("Clipboard is empty"))
             return
         if not col and text.endswith("\n") and text.count("\n") == 1 and not self.doc.has_sel():
             # вставка целой строки - над текущей, как в классических редакторах
@@ -1337,12 +1379,12 @@ class App:
             w = cols * 3 + 5
             h = rows + 4
             y, x, h, w = self.ui.centered_box(h, w)
-            self.ui.frame(y, x, h, w, "Таблица символов")
+            self.ui.frame(y, x, h, w, _("Symbol table"))
             for i, ch in enumerate(chars):
                 r, c = divmod(i, cols)
                 a = self.pal["list_sel"] if i == sel else self.pal["dialog"]
                 self.ui.put(y + 1 + r, x + 2 + c * 3, " " + ch + " ", a)
-            info = "U+%04X  Enter — вставить, Esc — выход" % ord(chars[sel])
+            info = _("U+%04X  Enter - insert, Esc - close") % ord(chars[sel])
             self.ui.put(y + h - 2, x + 2, info, self.pal["dialog_hot"], w - 4)
             self.ui.refresh()
             k = self.ui.read_key()
@@ -1361,7 +1403,7 @@ class App:
                 sel = (sel + cols) % len(chars)
             elif k == "Mouse":
                 try:
-                    _, mx, my, _, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = curses.getmouse()
                 except curses.error:
                     continue
                 r = my - y - 1
@@ -1378,7 +1420,7 @@ class App:
         try:
             return Document.make_pattern(s["query"], s["case"], s["word"], s["regex"])
         except Exception as e:
-            self.ui.message("Ошибка в выражении", str(e), error=True)
+            self.ui.message(_("Error in expression"), str(e), error=True)
             return None
 
     def _search_fields(self, replace=False):
@@ -1386,23 +1428,23 @@ class App:
         q = self.doc.sel_text()[0] if self.doc.has_sel() and "\n" not in self.doc.sel_text()[0] else ""
         if not q:
             q = s["query"] or self.doc.word_at_cursor()
-        fields = [{"type": "edit", "name": "query", "label": "Искать:", "value": q,
+        fields = [{"type": "edit", "name": "query", "label": _("Find:"), "value": q,
                    "history": self.state.get_history("find")}]
         if replace:
-            fields.append({"type": "edit", "name": "replace", "label": "Заменить на:",
+            fields.append({"type": "edit", "name": "replace", "label": _("Replace with:"),
                            "value": s["replace"], "history": self.state.get_history("replace")})
         fields += [
-            {"type": "check", "name": "case", "label": "Учитывать &регистр", "value": s["case"]},
-            {"type": "check", "name": "word", "label": "Только &целые слова", "value": s["word"]},
-            {"type": "check", "name": "regex", "label": "Регулярные &выражения", "value": s["regex"]},
+            {"type": "check", "name": "case", "label": _("&Match case"), "value": s["case"]},
+            {"type": "check", "name": "word", "label": _("&Whole words only"), "value": s["word"]},
+            {"type": "check", "name": "regex", "label": _("&Regular expressions"), "value": s["regex"]},
         ]
         if not replace:
-            fields.append({"type": "check", "name": "backward", "label": "Искать &назад",
+            fields.append({"type": "check", "name": "backward", "label": _("Search &backward"),
                            "value": s["backward"]})
         return fields
 
     def cmd_find(self):
-        r = self.ui.form("Поиск", self._search_fields())
+        r = self.ui.form(_("Find"), self._search_fields())
         if not r or not r["query"]:
             return
         self.search.update(r)
@@ -1417,9 +1459,9 @@ class App:
             return
         res = self.doc.find(pat, backward)
         if not res:
-            self.message("Не найдено: %s" % self.search["query"], error=True)
+            self.message(_("Not found: %s") % self.search["query"], error=True)
         elif res == "wrapped":
-            self.message("Поиск продолжен с %s" % ("конца" if backward else "начала"))
+            self.message(_("Search wrapped from the %s") % (_("end") if backward else _("beginning")))
 
     def cmd_find_next(self):
         self._find(False)
@@ -1428,7 +1470,7 @@ class App:
         self._find(True)
 
     def cmd_replace(self):
-        r = self.ui.form("Замена", self._search_fields(True))
+        r = self.ui.form(_("Replace"), self._search_fields(True))
         if not r or not r["query"]:
             return
         self.search.update(r)
@@ -1444,17 +1486,17 @@ class App:
             try:
                 pat.sub(repl, "")
             except Exception as e:
-                self.ui.message("Ошибка в замене", str(e), error=True)
+                self.ui.message(_("Error in replacement"), str(e), error=True)
                 return
         in_sel = d.has_sel() and d.sel_lines()[0] != d.sel_lines()[1]
-        mode = self.ui.confirm("Замена", "Как заменять?",
-                               (("&Подтверждать", "ask"), ("&Все сразу", "all"), ("&Отмена", None)),
+        mode = self.ui.confirm(_("Replace"), _("How to replace?"),
+                               ((_("&Ask each"), "ask"), (_("&All at once"), "all"), (_("&Cancel"), None)),
                                cancel=None)
         if mode is None:
             return
         if mode == "all":
             n = d.replace_all(pat, repl, regex, in_sel)
-            self.message("Заменено: %d" % n)
+            self.message(_("Replaced: %d") % n)
             return
         count = 0
         d.clear_sel()
@@ -1471,8 +1513,8 @@ class App:
             if wrapped and d.sel_range()[0] >= start:
                 break
             self.follow = True
-            ans = self.ui.confirm("Замена", "Заменить это вхождение?",
-                                  (("&Да", "y"), ("&Нет", "n"), ("&Все", "a"), ("&Стоп", None)),
+            ans = self.ui.confirm(_("Replace"), _("Replace this occurrence?"),
+                                  ((_("&Yes"), "y"), (_("&No"), "n"), (_("&All"), "a"), (_("&Stop"), None)),
                                   cancel=None)
             if ans is None:
                 break
@@ -1484,7 +1526,7 @@ class App:
                 d.replace_current(pat, repl, regex)
                 count += 1
         d.clear_sel()
-        self.message("Заменено: %d" % count)
+        self.message(_("Replaced: %d") % count)
 
     def _replace_rest(self, pat, repl, regex):
         d = self.doc
@@ -1505,7 +1547,7 @@ class App:
         return n
 
     def cmd_goto(self):
-        v = self.ui.prompt("Перейти", "Номер строки (1–%d), можно «строка:колонка»:" % len(self.doc.lines),
+        v = self.ui.prompt(_("Go to"), _("Line number (1-%d), or \"line:column\":") % len(self.doc.lines),
                            "")
         if not v:
             return
@@ -1518,11 +1560,11 @@ class App:
             else:
                 self.doc.goto_line(int(v))
         except ValueError:
-            self.message("Неверный номер строки", error=True)
+            self.message(_("Invalid line number"), error=True)
 
     def cmd_match_bracket(self):
         if not self.doc.match_bracket():
-            self.message("Парная скобка не найдена")
+            self.message(_("No matching bracket"))
 
     # --- блок
     def cmd_select_word(self):
@@ -1536,7 +1578,7 @@ class App:
         if d.has_sel():
             d.start_sel(column=not d.colsel)
         else:
-            self.message("Выделите блок (Shift+стрелки), затем Alt+C меняет его тип")
+            self.message(_("Select a block (Shift+arrows), then Alt+C switches its type"))
 
     def cmd_indent(self):
         self.doc.indent(1)
@@ -1567,15 +1609,15 @@ class App:
 
     def cmd_strip(self):
         n = self.doc.strip_trailing()
-        self.message("Очищено строк: %d" % n)
+        self.message(_("Lines cleaned: %d") % n)
 
     def cmd_draw_box(self, style=1):
         d = self.doc
         if not d.has_sel():
-            self.message("Выделите прямоугольник (Alt+Shift+стрелки) для рамки", error=True)
+            self.message(_("Select a rectangle (Alt+Shift+arrows) for the box"), error=True)
             return
         if not d.draw_box(style):
-            self.message("Нужен прямоугольник хотя бы 2×2", error=True)
+            self.message(_("Need a rectangle of at least 2x2"), error=True)
 
     def cmd_draw_box2(self):
         self.cmd_draw_box(2)
@@ -1588,9 +1630,9 @@ class App:
         self.doc.format_paragraph(justify=True)
 
     def cmd_format_all(self):
-        r = self.ui.confirm("Форматировать текст", "Переформатировать все абзацы по ширине %d?"
+        r = self.ui.confirm(_("Format text"), _("Reformat all paragraphs to width %d?")
                             % self.settings.right_margin,
-                            (("По &левому краю", "l"), ("По &ширине", "j"), ("&Отмена", None)), cancel=None)
+                            ((_("Align &left"), "l"), (_("&Justified"), "j"), (_("&Cancel"), None)), cancel=None)
         if r:
             pos = self.doc.cursor
             self.doc.format_all(r == "j")
@@ -1615,15 +1657,15 @@ class App:
         try:
             n = int(v.strip())
         except ValueError:
-            self.message("Нужно число", error=True)
+            self.message(_("A number is required"), error=True)
             return None
         if not lo <= n <= hi:
-            self.message("Допустимо от %d до %d" % (lo, hi), error=True)
+            self.message(_("Allowed range: %d to %d") % (lo, hi), error=True)
             return None
         return n
 
     def cmd_set_margin(self):
-        n = self._ask_int("Правая граница", "Ширина текста (колонка правой границы):",
+        n = self._ask_int(_("Right margin"), _("Text width (right margin column):"),
                           self.settings.right_margin, 10, 1000)
         if n:
             self.settings.right_margin = n
@@ -1631,7 +1673,7 @@ class App:
             self._save_cfg()
 
     def cmd_set_tab(self):
-        n = self._ask_int("Табуляция", "Ширина табуляции:", self.settings.tab_width, 1, 16)
+        n = self._ask_int(_("Tabulation"), _("Tab width:"), self.settings.tab_width, 1, 16)
         if n:
             self.settings.tab_width = n
             self.cfg["tab_width"] = n
@@ -1642,16 +1684,16 @@ class App:
         setattr(self.settings, attr, v)
         self.cfg[key] = v
         self._save_cfg()
-        self.message("%s: %s" % (label, "вкл" if v else "выкл"))
+        self.message("%s: %s" % (label, _("on") if v else _("off")))
 
     def cmd_toggle_wrap(self):
-        self._toggle_setting("auto_wrap", "auto_wrap", "Автоперенос")
+        self._toggle_setting("auto_wrap", "auto_wrap", _("Auto wrap"))
 
     def cmd_toggle_indent(self):
-        self._toggle_setting("auto_indent", "auto_indent", "Автоотступ")
+        self._toggle_setting("auto_indent", "auto_indent", _("Auto indent"))
 
     def cmd_toggle_expand(self):
-        self._toggle_setting("expand_tabs", "expand_tabs", "Пробелы вместо Tab")
+        self._toggle_setting("expand_tabs", "expand_tabs", _("Spaces instead of Tab"))
 
     # --- вид
     def _toggle_cfg(self, key):
@@ -1675,30 +1717,43 @@ class App:
 
     def cmd_toggle_backup(self):
         self._toggle_cfg("backup")
-        self.message("Резервные копии: %s" % ("вкл" if self.cfg["backup"] else "выкл"))
+        self.message(_("Backup copies: %s") % (_("on") if self.cfg["backup"] else _("off")))
 
-    def cmd_toggle_cursor(self):
-        self._toggle_cfg("cursor_shape")
-        if not self.cfg["cursor_shape"]:
-            self._set_cursor_shape(None)
+    def cmd_cursor_shape(self):
+        keys = [k for k, _l in self.CURSORS]
+        cur = keys.index(self.cfg["cursor"]) if self.cfg["cursor"] in keys else 0
+        i = self.ui.choose(_("Cursor shape"), [_(l) for _k, l in self.CURSORS], cur)
+        if i is not None:
+            self.cfg["cursor"] = keys[i]
+            self._save_cfg()
+
+    def cmd_language(self):
+        codes = [c for c, _n in LANGUAGES]
+        cur = codes.index(get_language()) if get_language() in codes else 0
+        i = self.ui.choose("Language / Язык / Langue", [n for _c, n in LANGUAGES], cur)
+        if i is not None:
+            self.cfg["language"] = codes[i]
+            set_language(codes[i])
+            self.menus = self._build_menus()
+            self._save_cfg()
 
     def cmd_toggle_mouse(self):
         self._toggle_cfg("mouse")
         self._setup_mouse()
-        self.message("Мышь %s" % ("включена" if self.cfg["mouse"] else
-                                  "выключена (можно выделять текст средствами терминала)"))
+        self.message(_("Mouse %s") % (_("enabled") if self.cfg["mouse"] else
+                                  _("disabled (you can select text with the terminal)")))
 
     def cmd_draw_mode(self):
         self.draw_mode = not self.draw_mode
         if self.draw_mode:
             self.doc.clear_sel()
-            self.message("Рисование: стрелки — линия, Tab — перо, Shift+стрелки — без линии, Esc — выход")
+            self.message(_("Drawing: arrows - line, Tab - pen, Shift+arrows - move only, Esc - exit"))
 
     def cmd_theme(self):
         names = THEME_ORDER
-        items = [THEMES[n]["title"] for n in names]
+        items = [_(THEMES[n]["title"]) for n in names]
         cur = names.index(self.pal.name) if self.pal.name in names else 0
-        i = self.ui.choose("Цветовая тема", items, cur)
+        i = self.ui.choose(_("Color theme"), items, cur)
         if i is not None:
             self.cfg["theme"] = names[i]
             self.pal.apply(names[i])
@@ -1719,10 +1774,10 @@ class App:
     def cmd_window_list(self):
         items = []
         for i, d in enumerate(self.docs):
-            items.append("%2d  %s%s" % (i + 1, "● " if d.buf.modified else "  ",
+            items.append("%2d  %s%s" % (i + 1, "* " if d.buf.modified else "  ",
                                          d.buf.path or d.buf.name))
         cur = self.docs.index(self.doc) if self.doc in self.docs else 0
-        i = self.ui.choose("Окна", items, cur)
+        i = self.ui.choose(_("Windows"), items, cur)
         if i is not None:
             self.show_doc(self.docs[i])
 
@@ -1748,16 +1803,16 @@ class App:
         if self.split:
             self.active = 1 - self.active
         else:
-            self.message("Экран не разделён (Ctrl+\\)")
+            self.message(_("Screen is not split (Ctrl+\\)"))
 
     # --- справка
     def cmd_help(self):
-        self.ui.view_text("Справка — клавиши (Esc — закрыть)", HELP)
+        self.ui.view_text(_("Help - keys (Esc - close)"), help_text(get_language()))
 
     def cmd_about(self):
-        self.ui.message("О программе",
-                        "ded %s\nКонсольный текстовый редактор в духе «Лексикона».\n\n"
-                        "Python %s, curses %s" % (__version__, sys.version.split()[0],
+        self.ui.message(_("About"),
+                        ("ded %s\n" + _("A console text editor in the spirit of Lexicon.") + "\n\n"
+                         "Python %s, curses %s") % (__version__, sys.version.split()[0],
                                                   ".".join(map(str, curses.ncurses_version[:2]))
                                                   if hasattr(curses, "ncurses_version") else "?"))
 
@@ -1811,18 +1866,19 @@ def _split_mods(k):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="ded", description="Консольный текстовый редактор в духе «Лексикона».")
-    ap.add_argument("files", nargs="*", help="файлы для открытия (можно +N или файл:N для перехода к строке)")
-    ap.add_argument("-e", "--encoding", help="кодировка файлов (utf-8, cp1251, koi8-r, cp866 …)")
+    set_language(config.load_config()["language"])
+    ap = argparse.ArgumentParser(prog="ded", description=_("A console text editor in the spirit of Lexicon."))
+    ap.add_argument("files", nargs="*", help=_("files to open (+N or file:N jumps to a line)"))
+    ap.add_argument("-e", "--encoding", help=_("file encoding (utf-8, cp1251, koi8-r, cp866 ...)"))
     ap.add_argument("-V", "--version", action="version", version="ded " + __version__)
     args = ap.parse_args(argv)
     if args.encoding:
         try:
             args.encoding = encodings.normalize(args.encoding)
         except LookupError:
-            ap.error("неизвестная кодировка: %s" % args.encoding)
+            ap.error(_("unknown encoding: %s") % args.encoding)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        sys.stderr.write("ded: нужен терминал\n")
+        sys.stderr.write(_("ded: a terminal is required\n"))
         sys.exit(1)
     App(args).run()
 

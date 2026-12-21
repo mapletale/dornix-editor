@@ -5,6 +5,7 @@ import os
 import stat
 import time
 
+from .i18n import _
 from .textutil import display_width, char_width, to_latin, to_cyrillic
 
 
@@ -26,14 +27,14 @@ def clip_left(s, w):
     if display_width(s) <= w:
         return s
     out = []
-    cur = 1
+    cur = 3
     for ch in reversed(s):
         cw = char_width(ch)
         if cur + cw > w:
             break
         out.append(ch)
         cur += cw
-    return "…" + "".join(reversed(out))
+    return "..." + "".join(reversed(out))
 
 
 def hot_match(key, hot):
@@ -204,15 +205,16 @@ class UI:
 
     def _mouse_click(self):
         try:
-            _, mx, my, _, bstate = curses.getmouse()
+            _id, mx, my, _z, bstate = curses.getmouse()
         except curses.error:
             return False
         return bool(bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED |
                               curses.BUTTON1_RELEASED))
 
-    def confirm(self, title, text, buttons=(("&Да", True), ("&Нет", False)), default=0,
-                cancel=None):
+    def confirm(self, title, text, buttons=None, default=0, cancel=None):
         """Вопрос с кнопками. Вернуть значение выбранной кнопки или cancel."""
+        if buttons is None:
+            buttons = ((_("&Yes"), True), (_("&No"), False))
         lines = []
         for para in text.split("\n"):
             lines.extend(_wrap(para, 60) or [""])
@@ -250,7 +252,7 @@ class UI:
                 return cancel
             elif k == "Mouse":
                 try:
-                    _, mx, my, _, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = curses.getmouse()
                 except curses.error:
                     continue
                 if my == y + h - 2 and bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
@@ -314,7 +316,7 @@ class UI:
                 self._scrollbar(y + 1, x + w - 1, rows, top, len(vis))
             if extra:
                 if filterable:
-                    line = "Фильтр: " + query if query else (hint or "Начните печатать для фильтра")
+                    line = _("Filter: ") + query if query else (hint or _("Start typing to filter"))
                 else:
                     line = hint
                 self.put(y + h - 2, x + 2, line, self.pal["dialog_hot"], w - 4)
@@ -350,7 +352,7 @@ class UI:
                 query = query[:-1]
             elif k == "Mouse":
                 try:
-                    _, mx, my, _, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = curses.getmouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
@@ -432,7 +434,7 @@ class UI:
                     if i == focus:
                         cur = (yy, x + 4)
                     yy += 1
-            hint = "Enter — OK   Esc — отмена   Tab — следующее поле"
+            hint = _("Enter - OK   Esc - cancel   Tab - next field")
             self.put(y + h - 2, x + 3, hint, self.pal["menu_dis"] if False else self.pal["dialog_hot"], w - 6)
             self.refresh(cur)
             k = self.read_key()
@@ -512,7 +514,7 @@ class UI:
                 top = len(lines)
             elif k == "Mouse":
                 try:
-                    _, mx, my, _, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = curses.getmouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
@@ -551,7 +553,7 @@ class UI:
             y, x, h, w = self.centered_box(h, w)
             self.frame(y, x, h, w, title)
             self.put(y + 1, x + 2, clip_left(cwd, w - 4), self.pal["dialog_title"], w - 4)
-            self.put(y + 2, x + 2, "Имя:", self.pal["dialog"])
+            self.put(y + 2, x + 2, _("Name:"), self.pal["dialog"])
             cur = edit.draw(self, y + 2, x + 7, w - 9, self.pal["input_focus"], True)
             self.hline(y + 3, x, w)
             rows = h - 6
@@ -568,7 +570,7 @@ class UI:
                 if isdir:
                     a = self.pal["list_sel_dir"] if is_sel else self.pal["list_dir"]
                     label = ename + "/"
-                    info = "<ПАПКА>" if ename != ".." else "<ВВЕРХ>"
+                    info = _("<DIR>") if ename != ".." else _("<UP>")
                 else:
                     a = self.pal["list_sel"] if is_sel else self.pal["dialog"]
                     label = ename
@@ -579,7 +581,7 @@ class UI:
                 self.put(y + 4 + i, x + 2, label, a, w - 6 - iw)
                 self.put(y + 4 + i, x + w - 2 - iw, info, a)
             self._scrollbar(y + 4, x + w - 1, rows, top, len(vis))
-            self.put(y + h - 2, x + 2, "Enter — открыть  Backspace — вверх  Esc — отмена  ~ — домой",
+            self.put(y + h - 2, x + 2, _("Enter - open  Backspace - up  Esc - cancel  ~ - home"),
                      self.pal["dialog_hot"], w - 4)
             self.refresh(cur)
             k = self.read_key()
@@ -644,7 +646,7 @@ class UI:
                     edit.set(vis[sel][0] + ("/" if vis[sel][1] and vis[sel][0] != ".." else ""))
             elif k == "Mouse":
                 try:
-                    _, mx, my, _, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = curses.getmouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
@@ -766,8 +768,11 @@ class LineEdit:
         return (y, x + cx - self.scroll)
 
 
+# латинские «смысловые» клавиши для кнопок (y = да, n = нет …) на любом языке интерфейса
 _ALIASES = {"да": "y", "нет": "n", "отмена": "c", "все": "a", "стоп": "q",
-            "заменить": "r", "дописать": "a", "подтверждать": "p", "по": "l"}
+            "заменить": "r", "дописать": "a", "подтверждать": "p", "по": "l",
+            "oui": "y", "non": "n", "annuler": "c", "tout": "a", "arrêt": "q", "remplacer": "r",
+            "ajouter": "a", "confirmer": "p"}
 
 _BUTTON5 = getattr(curses, "BUTTON5_PRESSED", 0x200000)
 
@@ -787,11 +792,11 @@ def _wrap(text, width):
 
 
 def _human(n):
-    for unit in ("Б", "К", "М", "Г"):
+    for unit in ("B", "K", "M", "G"):
         if n < 1024:
-            return ("%d %s" % (n, unit)) if unit == "Б" else ("%.1f %s" % (n, unit))
+            return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
         n /= 1024.0
-    return "%.1f Т" % n
+    return "%.1f T" % n
 
 
 def _list_dir(path):
