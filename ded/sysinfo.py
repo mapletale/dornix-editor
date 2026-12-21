@@ -9,7 +9,36 @@ import sys
 from .i18n import N_
 
 
+def _win_mem():
+    """(всего, свободно) байт памяти в Windows."""
+    import ctypes
+
+    class MS(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                    ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong),
+                    ("tp", ctypes.c_ulonglong), ("ap", ctypes.c_ulonglong),
+                    ("tv", ctypes.c_ulonglong), ("av", ctypes.c_ulonglong),
+                    ("ext", ctypes.c_ulonglong)]
+    m = MS()
+    m.len = ctypes.sizeof(MS)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+        return m.total, m.avail
+    return None, None
+
+
 def _mem_total():
+    if sys.platform == "win32":
+        try:
+            return _win_mem()[0]
+        except Exception:
+            return None
+    if sys.platform == "darwin":
+        try:
+            import subprocess
+            return int(subprocess.run(["sysctl", "-n", "hw.memsize"], stdout=subprocess.PIPE,
+                                      timeout=1).stdout)
+        except Exception:
+            return None
     try:
         with open("/proc/meminfo") as f:
             for line in f:
@@ -24,6 +53,11 @@ def _mem_total():
 
 
 def _mem_avail():
+    if sys.platform == "win32":
+        try:
+            return _win_mem()[1]
+        except Exception:
+            return None
     try:
         with open("/proc/meminfo") as f:
             for line in f:
@@ -44,6 +78,8 @@ def _os_name():
         pass
     if sys.platform == "darwin":
         return "macOS " + platform.mac_ver()[0]
+    if sys.platform == "win32":
+        return "Windows " + platform.release() + " (" + platform.version() + ")"
     return platform.system() + " " + platform.release()
 
 

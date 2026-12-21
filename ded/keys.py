@@ -7,6 +7,7 @@
 
 import curses
 import re
+import sys
 
 from .textutil import to_latin
 
@@ -29,6 +30,58 @@ for _n in range(1, 13):
     _BASE[curses.KEY_F0 + _n + 24] = "C-F%d" % _n
     _BASE[curses.KEY_F0 + _n + 36] = "C-S-F%d" % _n
     _BASE[curses.KEY_F0 + _n + 48] = "M-F%d" % _n
+
+# PDCurses (пакет windows-curses) отдаёт сочетания своими кодами, см. PDCurses/curses.h
+if sys.platform == "win32":
+    for _n in range(1, 13):           # Shift +12, Ctrl +24, Alt +36
+        _BASE[curses.KEY_F0 + _n + 36] = "M-F%d" % _n
+        _BASE.pop(curses.KEY_F0 + _n + 48, None)
+    for _i in range(10):
+        _BASE[0x197 + _i] = "M-%d" % _i
+    for _i in range(26):
+        _BASE[0x1a1 + _i] = "M-" + chr(97 + _i)
+    _BASE.update({
+        0x1bb: "C-Left", 0x1bc: "C-Right", 0x1bd: "C-PgUp", 0x1be: "C-PgDn",
+        0x1bf: "C-Home", 0x1c0: "C-End", 0x1cb: "Enter", 0x1dd: "C-Ins", 0x1de: "M-Del",
+        0x1df: "M-Ins", 0x1e0: "C-Up", 0x1e1: "C-Down", 0x1e2: "C-Tab", 0x1e3: "M-Tab",
+        0x1e4: "M--", 0x1e5: "M-=", 0x1e6: "M-Home", 0x1e7: "M-PgUp", 0x1e8: "M-PgDn",
+        0x1e9: "M-End", 0x1ea: "M-Up", 0x1eb: "M-Down", 0x1ec: "M-Right", 0x1ed: "M-Left",
+        0x1ee: "M-Enter", 0x1ef: "Esc", 0x1f0: "M-`", 0x1f1: "M-[", 0x1f2: "M-]",
+        0x1f3: "M-;", 0x1f4: "M-'", 0x1f5: "M-,", 0x1f6: "M-.", 0x1f7: "M-/",
+        0x1f8: "M-Backspace", 0x1f9: "C-Backspace", 0x20f: "C-Del", 0x210: "M-\\",
+        0x211: "C-Enter", 0x212: "Enter", 0x217: "S-Up", 0x218: "S-Down", 0x219: "S-Ins",
+        0x21a: "S-Del", 0x223: "S-Up", 0x224: "S-Down",
+        0x1ca: "/", 0x1cf: "*", 0x1d0: "-", 0x1d1: "+", 0x213: "/", 0x214: "*",
+        0x215: "+", 0x216: "-",
+    })
+
+
+def _win_mods(name):
+    """PDCurses отдаёт только один модификатор (Shift важнее всех). Добавляем остальные,
+    спросив Windows, какие клавиши зажаты сейчас: Ctrl+Shift+стрелка, Alt+Shift+стрелка."""
+    try:
+        import ctypes
+        ks = ctypes.windll.user32.GetAsyncKeyState
+        ctrl = ks(0x11) & 0x8000
+        alt = ks(0x12) & 0x8000
+        shift = ks(0x10) & 0x8000
+    except Exception:
+        return name
+    mods = set()
+    base = name
+    while len(base) > 2 and base[1] == "-" and base[0] in "CMS":
+        mods.add(base[0])
+        base = base[2:]
+    if not mods or len(base) == 1:
+        return name
+    if ctrl:
+        mods.add("C")
+    if alt:
+        mods.add("M")
+    if shift:
+        mods.add("S")
+    return "".join(m + "-" for m in "CMS" if m in mods) + base
+
 
 _EXT_NAMES = {"UP": "Up", "DN": "Down", "LFT": "Left", "RIT": "Right", "HOM": "Home",
               "END": "End", "PRV": "PgUp", "NXT": "PgDn", "DC": "Del", "IC": "Ins"}
@@ -58,6 +111,8 @@ def mods_prefix(m):
 def _int_key(k):
     name = _BASE.get(k)
     if name:
+        if sys.platform == "win32" and name[:2] in ("S-", "C-", "M-"):
+            return _win_mods(name)
         return name
     try:
         kn = curses.keyname(k).decode("ascii", "replace")

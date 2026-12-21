@@ -1,3 +1,4 @@
+import sys
 import os
 
 import pytest
@@ -197,6 +198,7 @@ def test_crlf_preserved(tmp_path):
     assert p.read_bytes() == "раз\r\nдва\r\n".encode("cp1251")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no Unix permissions on Windows")
 def test_save_keeps_mode(tmp_path):
     p = tmp_path / "x.sh"
     p.write_text("echo\n")

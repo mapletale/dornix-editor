@@ -1,10 +1,11 @@
-"""Системный буфер обмена (wl-copy, xclip, xsel, pbcopy, clip.exe, OSC 52)."""
+"""Системный буфер обмена (Windows API, wl-copy, xclip, xsel, pbcopy, OSC 52)."""
 
 import base64
 import os
 import shutil
 import subprocess
 import sys
+import time
 
 
 def _copy_cmds():
@@ -31,8 +32,69 @@ def _paste_cmds():
     return [c for c in cmds if shutil.which(c[0])]
 
 
+# ---------------------------------------------------------------- Windows
+def _win_copy(text):
+    import ctypes
+    from ctypes import wintypes
+    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+    k32.GlobalAlloc.restype = wintypes.HGLOBAL
+    k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    u32.SetClipboardData.restype = wintypes.HANDLE
+    data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le") + b"\0\0"
+    for _i in range(5):
+        if u32.OpenClipboard(None):
+            break
+        time.sleep(0.02)
+    else:
+        return False
+    try:
+        u32.EmptyClipboard()
+        h = k32.GlobalAlloc(0x0002, len(data))          # GMEM_MOVEABLE
+        p = k32.GlobalLock(h)
+        ctypes.memmove(p, data, len(data))
+        k32.GlobalUnlock(h)
+        return bool(u32.SetClipboardData(13, h))        # CF_UNICODETEXT
+    finally:
+        u32.CloseClipboard()
+
+
+def _win_paste():
+    import ctypes
+    from ctypes import wintypes
+    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+    u32.GetClipboardData.restype = wintypes.HANDLE
+    u32.GetClipboardData.argtypes = [wintypes.UINT]
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    if not u32.IsClipboardFormatAvailable(13) or not u32.OpenClipboard(None):
+        return None
+    try:
+        h = u32.GetClipboardData(13)
+        if not h:
+            return None
+        p = k32.GlobalLock(h)
+        if not p:
+            return None
+        try:
+            return ctypes.wstring_at(p).replace("\r\n", "\n")
+        finally:
+            k32.GlobalUnlock(h)
+    finally:
+        u32.CloseClipboard()
+
+
 def copy(text):
     """Скопировать в системный буфер. Вернуть True при успехе."""
+    if sys.platform == "win32":
+        try:
+            return _win_copy(text)
+        except Exception:
+            return False
     data = text.encode("utf-8")
     for cmd in _copy_cmds():
         try:
@@ -57,6 +119,11 @@ def copy(text):
 
 def paste():
     """Прочитать системный буфер или вернуть None."""
+    if sys.platform == "win32":
+        try:
+            return _win_paste()
+        except Exception:
+            return None
     for cmd in _paste_cmds():
         try:
             out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

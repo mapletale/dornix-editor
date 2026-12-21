@@ -1,0 +1,100 @@
+"""Проверка в настоящей консоли Windows (ConPTY через pywinpty). На других системах пропускается."""
+
+import os
+import sys
+import threading
+import time
+
+import pytest
+
+if sys.platform != "win32":
+    pytest.skip("Windows only", allow_module_level=True)
+winpty = pytest.importorskip("winpty")
+pyte = pytest.importorskip("pyte")
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class WinTerm:
+    def __init__(self, tmp_path, args, rows=25, cols=90):
+        env = dict(os.environ, APPDATA=str(tmp_path / "appdata"),
+                   LOCALAPPDATA=str(tmp_path / "local"), PYTHONPATH=ROOT,
+                   PYTHONIOENCODING="utf-8", DED_DEBUG="1")
+        cmd = [sys.executable, "-m", "ded"] + [str(a) for a in args]
+        self.p = winpty.PtyProcess.spawn(cmd, dimensions=(rows, cols), env=env, cwd=str(tmp_path))
+        self.screen = pyte.Screen(cols, rows)
+        self.stream = pyte.Stream(self.screen)
+        self.lock = threading.Lock()
+        self.raw = []
+        self.t = threading.Thread(target=self._reader, daemon=True)
+        self.t.start()
+        time.sleep(3)
+
+    def _reader(self):
+        while True:
+            try:
+                data = self.p.read(65536)
+            except (EOFError, OSError):
+                return
+            if not data:
+                time.sleep(0.01)
+                continue
+            with self.lock:
+                self.raw.append(data)
+                self.stream.feed(data)
+
+    def keys(self, *seq, wait=0.5):
+        for s in seq:
+            self.p.write(s)
+            time.sleep(wait)
+
+    def text(self):
+        with self.lock:
+            return "\n".join(l.rstrip() for l in self.screen.display)
+
+    def wait_for(self, needle, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            if needle in self.text():
+                return
+            time.sleep(0.1)
+        raise AssertionError("%r not on screen:\n%s\n--- raw tail:\n%r"
+                             % (needle, self.text(), "".join(self.raw)[-2000:]))
+
+    def close(self):
+        if self.p.isalive():
+            self.p.terminate(force=True)
+
+
+@pytest.fixture
+def wterm(tmp_path):
+    made = []
+
+    def start(*args, **kw):
+        t = WinTerm(tmp_path, list(args), **kw)
+        made.append(t)
+        return t
+    yield start
+    for t in made:
+        t.close()
+
+
+def test_windows_console_session(wterm, tmp_path):
+    f = tmp_path / "w.txt"
+    f.write_bytes("Строка\r\nline two\r\n".encode("cp1251"))
+    t = wterm(f)
+    t.wait_for("File")
+    t.wait_for("Строка")
+    t.keys("\x1b[F", " Привет", wait=0.5)          # End, затем русский текст
+    t.wait_for("Строка Привет")
+    t.keys("\x1bOQ")                               # F2
+    t.wait_for("Saved")
+    t.keys("\x1b[21~")                             # F10 - меню
+    t.wait_for("New")
+    t.keys("\x1b", "\x1b")
+    t.keys("\x1bx")                                # Alt+X
+    end = time.time() + 10
+    while t.p.isalive() and time.time() < end:
+        time.sleep(0.2)
+    assert not t.p.isalive(), t.text()
+    assert f.read_bytes() == "Строка Привет\r\nline two\r\n".encode("cp1251")

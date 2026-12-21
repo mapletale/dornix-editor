@@ -91,10 +91,13 @@ class Term:
 
     def quit(self):
         if self.exited is None:
-            self.keys(ALT_X, wait=0.4)
+            self.keys(ALT_X, wait=0.2)
+            end = time.time() + 5           # медленные машины: ждём выход или вопрос
+            while self.exited is None and "Save changes" not in self.text() and time.time() < end:
+                self.pump(0.1)
             if self.exited is None and "Save changes" in self.text():
-                self.keys("n", wait=0.4)
-        end = time.time() + 3
+                self.keys("n", wait=0.2)
+        end = time.time() + 5
         while self.exited is None and time.time() < end:
             self.pump(0.1)
         if self.exited is None:

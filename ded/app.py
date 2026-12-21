@@ -25,6 +25,7 @@ from .spell import Speller
 from .themes import Palette, THEMES, THEME_ORDER
 from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
 
+WINDOWS = sys.platform == "win32"
 MOVE_KEYS = {"Left", "Right", "Up", "Down", "Home", "End", "PgUp", "PgDn"}
 DRAW_STYLES = [(1, N_("single ─")), (2, N_("double ═")), (0, N_("eraser"))]
 
@@ -179,6 +180,8 @@ class App:
                 self._tty_write("\x1b[?1002l")
 
     def _tty_write(self, s):
+        if WINDOWS:
+            return      # консоль Windows через PDCurses: управляющие последовательности не нужны
         try:
             sys.stdout.flush()
             os.write(sys.stdout.fileno(), s.encode("ascii"))
@@ -208,6 +211,10 @@ class App:
         if shape == self.cursor_shape:
             return
         self.cursor_shape = shape
+        if WINDOWS:
+            # PDCurses: curs_set(2) - блок, curs_set(1) - подчёркивание
+            self.ui.cursor_vis = 2 if shape in ("block", "blink_block") else 1
+            return
         if os.environ.get("TERM", "").startswith("linux"):
             # консоль Linux понимает свой вариант: ESC [ ? N c
             seq = {None: "\x1b[?0c", "block": "\x1b[?8c", "blink_block": "\x1b[?8c",

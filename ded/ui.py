@@ -166,10 +166,12 @@ class UI:
                 pass
         return k
 
+    cursor_vis = 1
+
     def refresh(self, cursor=None):
         if cursor:
             try:
-                curses.curs_set(1)
+                curses.curs_set(self.cursor_vis)
                 self.scr.move(*cursor)
             except curses.error:
                 pass
