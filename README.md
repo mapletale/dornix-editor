@@ -165,3 +165,11 @@ ruler (`"ruler"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y
 pip install -e . pytest
 pytest
 ```
+
+## License
+
+Dornix Editor is free and open source software under the [MIT License](LICENSE).
+
+The bundled spelling dictionaries in `ded/dicts` keep their own licenses, listed in the
+`*.LICENSE` file next to each one: English (SCOWL, BSD-style), Russian (BSD) and French
+(MPL 2.0).
