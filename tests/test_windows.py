@@ -161,3 +161,24 @@ def test_windows_glyphs(wterm, tmp_path, redraw, monkeypatch):
     t.close()
     assert line and sample[:10] in line[0], ascii(line)
     assert line2 and sample[:10] in line2[0], ascii(line2)
+
+
+@pytest.mark.parametrize("how", ["typed_unicode", "autocorrect", "paste_file_then_type"])
+def test_windows_glyph_paths(wterm, tmp_path, how):
+    f = tmp_path / ("p_%s.txt" % how)
+    if how == "paste_file_then_type":
+        f.write_text("x\n", encoding="utf-8")
+    t = wterm(f)
+    t.wait_for("File")
+    if how == "typed_unicode":
+        t.keys("Q “q” — e")
+    elif how == "autocorrect":
+        t.keys('Q "q" -- e')
+    else:
+        t.keys("\x1b[F", " “q” — e")
+    time.sleep(1.5)
+    line = [l for l in t.text().split("\n") if "q" in l]
+    raw = "".join(t.raw)
+    print("=== path %s:" % how, ascii(line), "raw has FFFD:", "\ufffd" in raw,
+          ascii(raw[raw.rfind("q") - 80: raw.rfind("q") + 60]))
+    t.close()
