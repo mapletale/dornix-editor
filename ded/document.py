@@ -9,7 +9,7 @@ from . import boxdraw
 from .buffer import Buffer
 from .textutil import (char_width, col_to_x, x_to_col, word_left, word_right,
                        word_bounds, leading_ws, wrap_words, justify_words,
-                       display_width, is_word)
+                       display_width, is_word, is_styled, plain_letter)
 
 
 class Settings:
@@ -569,6 +569,29 @@ class Document:
         if self.anchor:
             ar, ac = self.anchor
             self.anchor = (ar, min(ac, len(self.lines[ar])))
+        self._end()
+        return count
+
+    def plain_letters(self):
+        """Replace styled letters (𝗯𝗼𝗹𝗱, 𝘪𝘵𝘢𝘭𝘪𝘤 ...) with ordinary ones in the selection
+        or in the whole text. Each letter stays one character, so positions do not move.
+        Return the number of letters changed."""
+        if self.has_sel() and not self.colsel:
+            (r1, c1), (r2, c2) = self.sel_range()
+        else:
+            r1, c1, r2, c2 = 0, 0, len(self.lines) - 1, len(self.lines[-1])
+        self._begin("edit")
+        count = 0
+        for r in range(r1, r2 + 1):
+            line = self.lines[r]
+            a = c1 if r == r1 else 0
+            b = c2 if r == r2 else len(line)
+            part = line[a:b]
+            if not any(is_styled(ch) for ch in part):
+                continue
+            new = "".join(plain_letter(ch) if is_styled(ch) else ch for ch in part)
+            count += sum(1 for x, y in zip(part, new) if x != y)
+            self.buf.replace(r, a, r, b, new)
         self._end()
         return count
 

@@ -197,7 +197,7 @@ class App:
                 curses.use_default_colors()
             except curses.error:
                 pass
-        self.pal.apply(self.cfg["theme"])
+        self.pal.apply(self.cfg["theme"], self.cfg["bold"])
         self.keys = KeyReader(scr)
         self.keys.app = self
         if self.cfg["spell_check"]:
@@ -814,6 +814,8 @@ class App:
                     insel = s <= idx < e
                 if insel:
                     attr = p["sel"]
+                elif special == "emph":
+                    attr = p["syn_tag" + sfx]
                 elif special:
                     attr = spec
                 else:
@@ -1311,6 +1313,7 @@ class App:
                 (_("Auto &indent"), "", "toggle_indent"),
                 (_("&Tab width..."), "", "set_tab"),
                 (_("&Spaces instead of Tab"), "", "toggle_expand"), None,
+                (_("Convert st&yled letters to plain"), "", "plain_letters"), None,
                 (_("Aut&oCorrect while typing"), "", "toggle_autocorrect"),
                 (_("AutoCorrect &dictionary..."), "", "autocorrect_list"),
             ]),
@@ -1318,6 +1321,7 @@ class App:
                 (_("Line &numbers"), "", "toggle_numbers"),
                 (_("Highlight &current line"), "", "toggle_curline"),
                 (_("Show &invisible characters"), "C-F8", "toggle_ws"),
+                (_("B&old fonts"), "", "toggle_bold"),
                 (_("Right margin &guide"), "", "toggle_margin"),
                 (_("R&uler"), "", "toggle_ruler"),
                 (_("&Function key bar"), "", "toggle_fkeys"), None,
@@ -1378,7 +1382,7 @@ class App:
         s = self.settings
         return {
             "toggle_numbers": c["line_numbers"], "toggle_curline": c["highlight_line"],
-            "toggle_ws": c["show_whitespace"], "toggle_margin": c["show_margin"],
+            "toggle_ws": c["show_whitespace"], "toggle_bold": c["bold"], "toggle_margin": c["show_margin"],
             "toggle_fkeys": c["fkey_bar"], "toggle_mouse": c["mouse"],
             "toggle_backup": c["backup"],
             "toggle_wrap": s.auto_wrap, "toggle_indent": s.auto_indent,
@@ -2138,6 +2142,15 @@ class App:
         self._toggle_cfg("show_whitespace")
         self.message(_("Invisible characters: %s") % (_("shown") if self.cfg["show_whitespace"] else _("hidden")))
 
+    def cmd_toggle_bold(self):
+        self._toggle_cfg("bold")
+        self.pal.apply(self.cfg["theme"], self.cfg["bold"])
+        self.scr.clear()
+
+    def cmd_plain_letters(self):
+        n = self.doc.plain_letters()
+        self.message(_("Styled letters converted: %d") % n if n else _("No styled letters found"))
+
     def cmd_toggle_margin(self):
         self._toggle_cfg("show_margin")
 
@@ -2186,7 +2199,7 @@ class App:
         i = self.ui.choose(_("Color theme"), items, cur)
         if i is not None:
             self.cfg["theme"] = names[i]
-            self.pal.apply(names[i])
+            self.pal.apply(names[i], self.cfg["bold"])
             self._save_cfg()
 
     def _save_cfg(self):
@@ -2578,7 +2591,7 @@ class App:
         set_language(self.cfg["language"])
         self.autocorrect.ui_lang = self.cfg["language"]
         self.menus = self._build_menus()
-        self.pal.apply(self.cfg["theme"])
+        self.pal.apply(self.cfg["theme"], self.cfg["bold"])
         self._setup_mouse()
         self.message(_("Settings applied"))
 

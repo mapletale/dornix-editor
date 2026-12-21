@@ -92,6 +92,8 @@ HELP_EN = """\
   Ctrl+F8                 - show invisible characters: · space, → tab, ° no-break
                             space, ¶ line end; status bar shows the character code.
                             Zero-width characters are always shown as ♦
+  Format -> Convert styled letters - 𝗯𝗼𝗹𝗱/𝘪𝘵𝘢𝘭𝘪𝘤 letters pasted from chats become
+                            ordinary ones (on screen they are always shown plainly)
   Ctrl+F3                 - hex view of the file (F5 offset, F7 text or hex search);
                             binary files offer hex view when opened
   View -> Ruler           - columns, tab stops and the right margin
@@ -199,6 +201,8 @@ HELP_RU = """\
   Ctrl+F8                 - показать невидимые символы: · пробел, → табуляция,
                             ° неразрывный пробел, ¶ конец строки; в строке
                             состояния код символа. Символы нулевой ширины видны всегда: ♦
+  Формат -> Стилизованные буквы - «жирные» буквы из чатов (𝗪𝗵𝗮𝘁) в обычные (на экране
+                            они и так показываются обычными, цветом)
   Ctrl+F3                 - шестнадцатеричный просмотр файла (F5 смещение, F7 поиск);
                             двоичные файлы при открытии предлагается смотреть так
   Вид -> Линейка          - колонки, позиции табуляции и правая граница
@@ -305,6 +309,8 @@ HELP_FR = """\
   Ctrl+F8                 - caractères invisibles : · espace, → tabulation,
                             ° espace insécable, ¶ fin de ligne ; code du caractère
                             dans la barre d'état. Largeur nulle toujours visible : ♦
+  Format -> Lettres stylisées - lettres 𝗴𝗿𝗮𝘀𝘀𝗲𝘀 copiées des messageries en lettres
+                            normales (à l'écran elles sont déjà affichées normalement)
   Ctrl+F3                 - vue hexadécimale (F5 position, F7 recherche) ; les
                             fichiers binaires la proposent à l'ouverture
   Affichage -> Règle      - colonnes, tabulations et marge droite

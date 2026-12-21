@@ -106,6 +106,20 @@ def display_width(s, tabw=8):
     return col_to_x(s, len(s), tabw)
 
 
+def is_styled(ch):
+    """A "styled" letter or digit from Mathematical Alphanumeric Symbols (U+1D400..U+1D7FF):
+    𝗯𝗼𝗹𝗱, 𝘪𝘵𝘢𝘭𝘪𝘤, 𝒮𝒸𝓇𝒾𝓅𝓉 ... Chat apps and social networks use them as fake bold text.
+    Most terminal fonts lack them, so the terminal borrows a glyph of another width
+    from a fallback font and the letters overlap."""
+    return "\U0001d400" <= ch <= "\U0001d7ff"
+
+
+def plain_letter(ch):
+    """The ordinary letter or digit behind a styled one (𝗔 -> A), or ch itself."""
+    p = unicodedata.normalize("NFKC", ch)
+    return p if len(p) == 1 else ch
+
+
 @lru_cache(maxsize=4096)
 def special_glyph(ch, show_ws):
     """How to draw an invisible non-ASCII character, or None to draw it as it is.
@@ -115,6 +129,8 @@ def special_glyph(ch, show_ws):
     seen and deleted. With show_ws, unusual spaces (no-break space, thin space, ideographic
     space ...) are drawn as a degree sign, like Word does in its "show all" mode.
     """
+    if is_styled(ch):
+        return plain_letter(ch)
     cat = unicodedata.category(ch)
     if cat in ("Cf", "Zl", "Zp"):
         return "-" if ch == "\u00ad" else "\u2666"
@@ -136,7 +152,7 @@ def _cell(x, ch, tabw, show_ws):
     if o >= 0xa0:
         g = special_glyph(ch, show_ws)
         if g is not None:
-            return w, g, True
+            return w, g, ("emph" if is_styled(ch) else True)
     return w, ch, False
 
 

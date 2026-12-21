@@ -53,3 +53,47 @@ def test_cursor_steps_onto_zero_width_char():
     assert d.c == 1
     d.delete()
     assert d.lines == ["ab"]
+
+
+BOLD_WHAT = "\U0001d5ea\U0001d5f5\U0001d5ee\U0001d601"        # "What" in Mathematical Sans-Serif Bold
+
+
+def test_styled_letters_drawn_as_plain():
+    from ded.textutil import is_styled, plain_letter
+    assert is_styled(BOLD_WHAT[0]) and plain_letter(BOLD_WHAT[0]) == "W"
+    cs = list(cells(BOLD_WHAT + " x", 4))
+    assert "".join(c[3] for c in cs) == "What x"
+    assert [c[4] for c in cs[:4]] == ["emph"] * 4 and cs[-1][4] is False
+    assert all(c[2] == 1 for c in cs)
+
+
+def test_convert_styled_letters_to_plain():
+    from ded.document import Document
+    from ded.buffer import Buffer
+    b = Buffer()
+    b.lines = [BOLD_WHAT + " you need", "Do \U0001d40d\U0001d40e\U0001d413 cancel"]
+    d = Document(b)
+    assert d.plain_letters() == 7
+    assert d.lines == ["What you need", "Do NOT cancel"]
+    d.undo()
+    assert d.lines[1] == "Do \U0001d40d\U0001d40e\U0001d413 cancel"
+
+
+def test_themes_have_no_bold_by_default():
+    import curses
+    import ded.themes as th
+    calls = []
+    real = (curses.has_colors, curses.init_pair, curses.color_pair)
+    try:
+        curses.has_colors = lambda: True
+        curses.COLORS, curses.COLOR_PAIRS = 256, 256
+        curses.init_pair = lambda *a: calls.append(a)
+        curses.color_pair = lambda n: n << 8
+        for name in th.THEMES:
+            for bold in (False, True):
+                p = th.Palette()
+                p.apply(name, bold)
+                has_bold = any(a & curses.A_BOLD for a in p.attrs.values())
+                assert has_bold == bold, (name, bold)
+    finally:
+        curses.has_colors, curses.init_pair, curses.color_pair = real

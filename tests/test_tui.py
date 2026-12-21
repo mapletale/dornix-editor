@@ -246,3 +246,12 @@ def test_no_cells_in_terminal_default_color(term, tmp_path, theme):
     t.keys(ESC, ESC, "\x14", ESC, "\x1b[1;5R", ESC)       # symbol table, hex view
     assert not holes(), (holes()[:5], t.text())
     t.quit()
+
+
+def test_styled_letters_and_no_bold(term, tmp_path):
+    f = tmp_path / "chat.txt"
+    f.write_text("\U0001d5ea\U0001d5f5\U0001d5ee\U0001d601 you need\nplain\n", encoding="utf-8")
+    t = term(f, cfg={"theme": "lexicon"})
+    t.wait_for("What you need")                # styled letters shown as ordinary ones
+    assert not any(ch.bold for row in t.screen.buffer.values() for ch in row.values())
+    t.quit()

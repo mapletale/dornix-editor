@@ -123,6 +123,12 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   `→` tab, `°` no-break and other unusual spaces, `¶` line end, and the status bar shows the code of the
   character under the cursor. Zero-width and direction marks (ZWSP, ZWJ, LRM/RLM, BOM, soft hyphen)
   are always shown as `♦`, so they can never hide in the text.
+- **"Fake bold" text from chats** (letters like 𝗪𝗵𝗮𝘁 from the Mathematical Alphanumeric block, which
+  chat apps and social networks use for bold and italic) is shown as ordinary letters in an accent color,
+  so it never overlaps on terminals whose fonts lack those glyphs. The file is not changed;
+  Format → Convert styled letters to plain turns them into ordinary letters for real.
+- **No bold font by default**: accents use brighter colors, because many terminals draw bold text wider
+  or smeared. View → Bold fonts turns it back on.
 - **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
   text or bytes; binary files offer to open this way.
 - **Themes**: modern dark, classic blue, light, terminal colors.

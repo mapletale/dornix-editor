@@ -183,7 +183,9 @@ class Palette:
         self.border = BORDERS["round"]
         self.name = None
 
-    def apply(self, name):
+    def apply(self, name, bold=False):
+        """Bold is off by default: many terminals draw it as a wider or smeared font
+        and the letters run together. Accents are shown with brighter colors instead."""
         if name not in THEMES:
             name = "modern"
         theme = THEMES[name]
@@ -194,7 +196,7 @@ class Palette:
         pair = 1
         for role, (fg, bg, flags) in theme["colors"].items():
             attr = 0
-            if "b" in flags:
+            if "b" in flags and bold:
                 attr |= curses.A_BOLD
             if has_color and pair < curses.COLOR_PAIRS:
                 if ncolors < 256:
@@ -217,7 +219,7 @@ class Palette:
         for role, (fg, flags) in theme.get("syntax", {}).items():
             for suffix, base in (("", "text"), ("_cur", "curline")):
                 attr = 0
-                if "b" in flags:
+                if "b" in flags and bold:
                     attr |= curses.A_BOLD
                 if "u" in flags:
                     attr |= curses.A_UNDERLINE

@@ -14,6 +14,7 @@ DEFAULTS = {
     "line_numbers": True,
     "highlight_line": True,
     "show_whitespace": False,
+    "bold": False,
     "show_margin": False,
     "fkey_bar": True,
     "mouse": True,
