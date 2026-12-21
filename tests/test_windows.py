@@ -138,3 +138,16 @@ def test_windows_russian_ui(wterm, tmp_path):
     while t.p.isalive() and time.time() < end:
         time.sleep(0.2)
     assert not t.p.isalive(), t.text()
+
+
+def test_windows_glyphs(wterm, tmp_path):
+    f = tmp_path / "g.txt"
+    sample = "A—B “C” «D» ёЁ €… ─│┌ ■√ é日"
+    f.write_text(sample + "\n", encoding="utf-8")
+    t = wterm(f)
+    t.wait_for("A")
+    time.sleep(1)
+    line = [l for l in t.text().split("\n") if "A" in l and "B" in l]
+    print("=== glyphs:", ascii(line), ascii("".join(t.raw)[-3000:]))
+    t.close()
+    assert line and sample[:10] in line[0], ascii(line)
