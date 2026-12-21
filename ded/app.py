@@ -182,6 +182,11 @@ class App:
         curses.raw()
         curses.noecho()
         scr.keypad(True)
+        # Never shift text with the terminal's insert/delete character commands: many
+        # terminals fill the gap they leave with the default background instead of the
+        # theme color, which leaves stray cells of terminal color (seen next to menus).
+        scr.idcok(False)
+        scr.idlok(False)
         try:
             curses.set_escdelay(25)
         except AttributeError:

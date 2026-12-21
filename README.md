@@ -1,6 +1,7 @@
 # Dornix Editor (ded)
 
 [![tests](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml/badge.svg)](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A fast text editor for the terminal: an F10 menu, a function key bar, stream and
 rectangular blocks, box drawing with line-art characters, paragraph formatting,
@@ -165,3 +166,10 @@ ruler (`"ruler"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y
 pip install -e . pytest
 pytest
 ```
+
+## License
+
+Dornix Editor is open source under the [MIT License](LICENSE).
+The bundled Hunspell dictionaries in `ded/dicts` keep their own licenses
+(see the `*.LICENSE` file next to each dictionary): English from SCOWL,
+French under MPL 2.0, Russian under a BSD-style license by Alexander Lebedev.

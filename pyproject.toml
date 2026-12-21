@@ -7,11 +7,13 @@ name = "ded"
 dynamic = ["version"]
 description = "Dornix Editor (ded): a fast console text editor with menus, blocks, box drawing, spell check and Cyrillic support"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.8"
 authors = [{ name = "mapletale" }]
 keywords = ["editor", "terminal", "curses", "tui", "lexicon", "text"]
 classifiers = [
     "Environment :: Console :: Curses",
+    "License :: OSI Approved :: MIT License",
     "Natural Language :: Russian",
     "Programming Language :: Python :: 3",
     "Operating System :: POSIX :: Linux",

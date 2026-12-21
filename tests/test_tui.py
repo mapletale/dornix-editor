@@ -224,3 +224,25 @@ def test_show_invisible_characters(term, tmp_path):
     t.wait_for("Invisible characters: hidden")
     assert "\u00b6" not in t.text()
     t.quit()
+
+
+@pytest.mark.parametrize("theme", ["modern", "lexicon", "light"])
+def test_no_cells_in_terminal_default_color(term, tmp_path, theme):
+    """Every cell is painted in the theme's colors, also after menus open and close."""
+    f = tmp_path / "c.txt"
+    f.write_text("hello\tworld\n" * 40, encoding="utf-8")
+    t = term(f, cfg={"theme": theme})
+    t.wait_for("hello")
+
+    def holes():
+        return [(y, x) for y in range(t.screen.lines) for x in range(t.screen.columns)
+                if t.screen.buffer[y][x].bg == "default" and not t.screen.buffer[y][x].reverse]
+
+    assert not holes()
+    t.keys(F10)
+    for _i in range(9):
+        t.keys("\x1b[C", wait=0.1)
+        assert not holes(), (holes()[:5], t.text())
+    t.keys(ESC, ESC, "\x14", ESC, "\x1b[1;5R", ESC)       # symbol table, hex view
+    assert not holes(), (holes()[:5], t.text())
+    t.quit()
