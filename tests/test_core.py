@@ -283,3 +283,10 @@ def test_virtual_column_selection():
     d.delete_sel()
     d._end()
     assert d.lines == ["abef", "ab", "abefgh"]
+
+
+def test_narrow_fast_path_matches_char_width():
+    from ded.textutil import _NARROW_RE, char_width
+    bad = [hex(o) for o in range(0x20, 0x2600)
+           if _NARROW_RE.fullmatch(chr(o)) and char_width(chr(o)) != 1]
+    assert not bad

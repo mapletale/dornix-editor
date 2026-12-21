@@ -6,6 +6,7 @@ import time
 
 from . import encodings
 from .i18n import _
+from .textutil import note_edit
 
 MERGEABLE = {"type", "space", "backspace", "delete", "draw"}
 UNDO_LIMIT = 5000
@@ -136,7 +137,9 @@ class Buffer:
         line = self.lines[r]
         parts = text.split("\n")
         if len(parts) == 1:
-            self.lines[r] = line[:c] + text + line[c:]
+            new = self.lines[r] = line[:c] + text + line[c:]
+            if len(new) > 256:
+                note_edit(line, new, text)
             return r, c + len(text)
         if self.marks:
             k = len(parts) - 1
@@ -155,7 +158,9 @@ class Buffer:
         if r1 == r2:
             line = self.lines[r1]
             text = line[c1:c2]
-            self.lines[r1] = line[:c1] + line[c2:]
+            new = self.lines[r1] = line[:c1] + line[c2:]
+            if len(new) > 256:
+                note_edit(line, new)
             return text
         text = self.get_text(r1, c1, r2, c2)
         self.lines[r1:r2 + 1] = [self.lines[r1][:c1] + self.lines[r2][c2:]]

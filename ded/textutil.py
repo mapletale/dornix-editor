@@ -1,5 +1,6 @@
 """Утилиты для работы с текстом: ширина символов, колонки, слова, перенос."""
 
+import re
 import unicodedata
 from functools import lru_cache
 
@@ -26,8 +27,46 @@ def ctrl_repr(ch):
     return "^" + chr(ord(ch) ^ 0x40)
 
 
+# символы, которые точно занимают одну ячейку: ASCII, латиница, кириллица, греческий,
+# пунктуация, стрелки, математика, псевдографика
+_NARROW_RE = re.compile("[\x20-\x7e\u00a0-\u02ff\u0370-\u0482\u048a-\u052f"
+                        "\u1e00-\u1fbc\u2010-\u2027\u2030-\u205e\u20a0-\u20bf"
+                        "\u2100-\u22ff\u2500-\u25fc]*")
+
+
+_narrow_cache = {}
+
+
+def _narrow_long(line):
+    v = _narrow_cache.get(line)
+    if v is None:
+        v = _NARROW_RE.fullmatch(line) is not None
+        _remember_narrow(line, v)
+    return v
+
+
+def _remember_narrow(line, v):
+    if len(_narrow_cache) > 256:
+        _narrow_cache.clear()
+    _narrow_cache[line] = v
+
+
+def note_edit(old, new, piece=""):
+    """Правка длинной строки: если старая была «узкой» и вставлен узкий текст,
+    новая тоже узкая - не перепроверяем миллионы символов на каждое нажатие."""
+    if len(new) > 256 and _narrow_cache.get(old) and (
+            not piece or piece.isascii() and piece.isprintable()
+            or _NARROW_RE.fullmatch(piece) is not None):
+        _remember_narrow(new, True)
+
+
 def _simple(line):
-    return line.isascii() and line.isprintable()
+    """Каждый символ строки занимает ровно одну ячейку (индекс == колонка)."""
+    if line.isascii():
+        return line.isprintable()
+    if len(line) > 256:
+        return _narrow_long(line)
+    return _NARROW_RE.fullmatch(line) is not None
 
 
 def col_to_x(line, col, tabw):
@@ -113,6 +152,9 @@ def wrap_points(line, width, tabw):
     width = max(2, width)
     if len(line) <= width and _simple(line):
         return (0,)
+    if len(line) > 50000 and _simple(line):
+        # гигантская строка: режем ровно по ширине, по словам слишком долго
+        return tuple(range(0, len(line), width))
     starts = [0]
     seg_start = 0
     seg_x = 0

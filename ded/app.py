@@ -26,6 +26,7 @@ from .themes import Palette, THEMES, THEME_ORDER
 from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
 
 WINDOWS = sys.platform == "win32"
+LONG_LINE = 5000        # длиннее - подсветка и проверка только видимой части
 MOVE_KEYS = {"Left", "Right", "Up", "Down", "Home", "End", "PgUp", "PgDn"}
 DRAW_STYLES = [(1, N_("single ─")), (2, N_("double ═")), (0, N_("eraser"))]
 
@@ -176,6 +177,13 @@ class App:
         finally:
             self._bracketed_paste(False)
             self._set_cursor_shape(None)
+            try:
+                if not WINDOWS and not curses.tigetstr("rmcup"):
+                    # терминал без отдельного экрана (консоль Linux): не оставлять за собой окно
+                    scr.erase()
+                    scr.refresh()
+            except curses.error:
+                pass
             if self.cfg["mouse"]:
                 self._tty_write("\x1b[?1002l")
 
@@ -560,8 +568,6 @@ class App:
         y = self.ruler_y
         tw = self.settings.tab_width
         self.ui.fill(y, 0, W, p["tabs"])
-        if pane.text_x >= 4:
-            self.ui.put(y, 0, str(d.vx() + 1).rjust(pane.text_x - 1), p["tab_mod"], pane.text_x - 1)
         left = 0 if self.cfg["word_wrap"] else pane.left
         margin = self.settings.right_margin
         out = []
@@ -727,18 +733,31 @@ class App:
                 r1, r2, x1, x2 = sel_col
                 if r1 <= r <= r2:
                     cx1, cx2 = x1, x2
+            # очень длинная строка: раскрашиваем и проверяем только видимый кусок
+            start = s0
+            if not wrap and left and len(line) > LONG_LINE:
+                start = max(0, x_to_col(line, left, tw) - 1)
+            hl_line, hl_off = line, 0
+            if len(line) > LONG_LINE:
+                a0 = max(0, start - 200)
+                b0 = (e0 if wrap else x_to_col(line, right, tw)) + 200
+                while a0 > 0 and not line[a0 - 1].isspace() and start - a0 < 400:
+                    a0 -= 1
+                hl_line, hl_off = line[a0:b0], a0
             spans = []
             if lang:
-                spans = [(a, b, p["syn_" + role + sfx]) for a, b, role in highlight(line, lang)]
+                spans = [(a + hl_off, b + hl_off, p["syn_" + role + sfx])
+                         for a, b, role in highlight(hl_line, lang)]
             if spell:
-                errs = spell.errors(line)
+                errs = spell.errors(hl_line)
                 if errs:
-                    spans = sorted(spans + [(a, b, p["syn_err" + sfx]) for a, b in errs])
+                    err_attr = p["syn_err" + sfx]
+                    spans = sorted(spans + [(a + hl_off, b + hl_off, err_attr) for a, b in errs])
             si = 0
             segs = []
             last_x = left
-            x0 = col_to_x(line, s0, tw) if wrap else 0
-            for idx, x, w, txt, special in cells_from(line, s0, x0, tw, show_ws):
+            x0 = col_to_x(line, start, tw) if (wrap or start) else 0
+            for idx, x, w, txt, special in cells_from(line, start, x0, tw, show_ws):
                 if idx >= e0 and wrap:
                     break
                 if x + w <= left:
@@ -3003,7 +3022,7 @@ BIND = {
     "Backspace": "backspace", "Del": "delete", "Tab": "tab", "S-Tab": "unindent",
     "Enter": "newline", "C-e": "delete_eol",
     "M-Ins": "paste_ring", "C-S-v": "paste_ring", "M-/": "complete_word", "C-Space": "complete_word",
-    "M-=": "calc", "C-F3": "hex_view",
+    "M-=": "calc", "C-F9": "calc", "M-Right": "complete_word", "C-F3": "hex_view",
 }
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}
@@ -3044,6 +3063,10 @@ def main(argv=None):
         sys.stderr.write(_("ded: a terminal is required\n"))
         sys.exit(1)
     App(args).run()
+    # всё сохранено; не тратим время на поштучное освобождение миллионов строк при выходе
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":

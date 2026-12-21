@@ -98,3 +98,43 @@ def test_windows_console_session(wterm, tmp_path):
         time.sleep(0.2)
     assert not t.p.isalive(), t.text()
     assert f.read_bytes() == "Строка Привет\r\nline two\r\n".encode("cp1251")
+
+
+def test_windows_features(wterm, tmp_path):
+    f = tmp_path / "f.txt"
+    t = wterm(f)
+    t.wait_for("File")
+    t.keys("beautiful bea", "\x1b[1;3C")          # Alt+→ - дополнение слова
+    t.wait_for("beautiful beautiful")
+    t.keys("\r12*3+4 =", "\x1b[20;5~")            # Ctrl+F9 - калькулятор
+    t.wait_for("12*3+4 = 40")
+    t.keys("\r", '"teh" -- ok')                   # автозамена
+    t.wait_for("“the” — ok")
+    t.keys("\x1b[1;2D" * 2, "\x03", "\x1b[F", "\x16")   # Shift+← ×2, Ctrl+C, End, Ctrl+V
+    t.wait_for("“the” — okok")
+    t.keys("\x1b[21~")                            # F10
+    t.wait_for("New")
+    print("=== Windows: menu\n" + t.text())
+    t.keys("\x1b", "\x1b", "\x1b[1;5R")           # Ctrl+F3 - hex
+    t.wait_for("00000000")
+    print("=== Windows: hex view\n" + t.text())
+    t.keys("\x1b", "\x1bx", "n", wait=1)
+    end = time.time() + 10
+    while t.p.isalive() and time.time() < end:
+        time.sleep(0.2)
+    assert not t.p.isalive(), t.text()
+
+
+def test_windows_russian_ui(wterm, tmp_path):
+    (tmp_path / "appdata" / "ded").mkdir(parents=True)
+    (tmp_path / "appdata" / "ded" / "config.json").write_text('{"language": "ru"}', encoding="utf-8")
+    t = wterm(tmp_path / "r.txt")
+    t.wait_for("Файл")
+    t.keys("\x1b[21~", "\x1b[C")
+    t.wait_for("Отменить")
+    print("=== Windows: Russian menu\n" + t.text())
+    t.keys("\x1b", "\x1b", "\x1bx")
+    end = time.time() + 10
+    while t.p.isalive() and time.time() < end:
+        time.sleep(0.2)
+    assert not t.p.isalive(), t.text()

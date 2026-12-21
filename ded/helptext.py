@@ -84,8 +84,8 @@ HELP_EN = """\
                             gets the date and time appended each time it is opened
   Shift+F5                - back to the last edit locations (press again to go further)
   Alt+Ins                 - clipboard history: paste one of the last 20 copies
-  Alt+/ or Ctrl+Space     - complete a word from words in open windows (repeat for next)
-  Alt+=                   - calculator: "12*3+4 =" before the cursor gets the result;
+  Alt+/, Alt+→, Ctrl+Space - complete a word from words in open windows (repeat for next)
+  Alt+= or Ctrl+F9        - calculator: "12*3+4 =" before the cursor gets the result;
                             a selected expression is calculated; otherwise a prompt
   Tools -> Add up numbers - sum, average, min, max of the numbers in a block
                             (a column block puts the total under the column)
@@ -188,8 +188,8 @@ HELP_RU = """\
                             с .LOG, дата и время дописываются при каждом открытии
   Shift+F5                - назад к местам последних правок (ещё раз - дальше)
   Alt+Ins                 - журнал буфера обмена: вставить одну из 20 последних копий
-  Alt+/ или Ctrl+Пробел   - дополнить слово словами из открытых окон (повтор - следующее)
-  Alt+=                   - калькулятор: "12*3+4 =" перед курсором получает ответ;
+  Alt+/, Alt+→, Ctrl+Пробел - дополнить слово словами из открытых окон (повтор - следующее)
+  Alt+= или Ctrl+F9       - калькулятор: "12*3+4 =" перед курсором получает ответ;
                             выделенное выражение вычисляется; иначе - окно ввода
   Сервис -> Сложить числа - сумма, среднее, мин. и макс. чисел в блоке
                             (у колонного блока итог встаёт под колонкой)
@@ -292,8 +292,8 @@ HELP_FR = """\
                             par .LOG reçoit la date et l'heure à chaque ouverture
   Maj+F5                  - revenir aux dernières modifications (encore = plus loin)
   Alt+Inser               - historique du presse-papiers (20 dernières copies)
-  Alt+/ ou Ctrl+Espace    - compléter un mot avec les mots des fenêtres ouvertes
-  Alt+=                   - calculatrice : "12*3+4 =" avant le curseur reçoit le
+  Alt+/, Alt+→, Ctrl+Espace - compléter un mot avec les mots des fenêtres ouvertes
+  Alt+= ou Ctrl+F9        - calculatrice : "12*3+4 =" avant le curseur reçoit le
                             résultat ; une expression sélectionnée est calculée
   Outils -> Additionner   - somme, moyenne, min, max des nombres du bloc
   Ctrl+F3                 - vue hexadécimale (F5 position, F7 recherche) ; les
