@@ -255,3 +255,42 @@ def test_styled_letters_and_no_bold(term, tmp_path):
     t.wait_for("What you need")                # styled letters shown as ordinary ones
     assert not any(ch.bold for row in t.screen.buffer.values() for ch in row.values())
     t.quit()
+
+
+def test_reading_mode(term, tmp_path):
+    from test_books import FB2
+    f = tmp_path / "book.fb2"
+    f.write_bytes(FB2.encode("cp1251"))
+    t = term(f, rows=30, cols=120)
+    t.wait_for("Page 1-2 of")                       # opens as a book, two-page spread
+    assert "Пушкин" in t.text() and "Повести" in t.text()
+    t.keys("\x1b[C")                                # next spread
+    t.wait_for("Page 3-4 of")
+    t.keys("\t")                                    # contents
+    t.wait_for("Contents")
+    t.keys("Мет", "\r")                             # filter and jump to "Метель"
+    t.wait_for("Текст & метели.")
+    t.keys("/", "сноски", "\r")
+    t.wait_for("Текст сноски.")
+    page = [l for l in t.text().split("\n") if "Page" in l][0]
+    t.keys(ESC)                                     # back to the editor
+    t.wait_for("Untitled")
+    t.keys("\x1bOR")                                # F3: open the same book again
+    t.wait_for("Open file")
+    t.keys(str(f), "\r")
+    t.wait_for(page.split("%")[0].strip())          # the place is remembered
+    t.keys(ESC)
+    t.quit()
+
+
+def test_read_text_file_as_book(term, tmp_path):
+    f = tmp_path / "story.txt"
+    f.write_bytes(("Глава 1\r\n\r\n" + "Длинный абзац текста книги. " * 40).encode("cp1251"))
+    t = term(f, cols=80)
+    t.wait_for("Глава 1")
+    t.keys("\x1b[1;2R")                             # Shift+F3: read as a book
+    t.wait_for("Page 1 of")
+    t.keys("\x1b[C")
+    t.wait_for("Длинный абзац")
+    t.keys(ESC)
+    t.quit()

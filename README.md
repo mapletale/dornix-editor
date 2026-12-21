@@ -131,6 +131,13 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   or smeared. View → Bold fonts turns it back on.
 - **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
   text or bytes; binary files offer to open this way.
+- **Reading mode for books**: FB2, FB2.ZIP, EPUB, DOCX and ODT files open as books, and any text,
+  HTML or Markdown file can be read with Shift+F3 (File → Read as book, or `ded -r file`).
+  Two-page spread on wide screens, one page on narrow ones; chapters start on a new page,
+  verse, epigraphs and scene breaks are kept, pictures are left out without gaps. Tab shows the
+  contents, `/` searches, G goes to a page or percent, J justifies lines, and the place in every
+  book is remembered. Old Russian encodings (Windows-1251, KOI8-R, CP866) work in FB2 and TXT.
+  The file is never changed.
 - **Themes**: modern dark, classic blue, light, terminal colors.
   Works in both 256-color and 8-color terminals (including the Linux console).
 
@@ -155,7 +162,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 | F5 | date and time | Shift+F5 | back to last edit |
 | Alt+Ins | clipboard history | Alt+/ | complete word |
 | Alt+= / Ctrl+F9 | calculator | Ctrl+F3 | hex view |
-| Ctrl+F8 | show invisible characters | | |
+| Ctrl+F8 | show invisible characters | Shift+F3 | read as a book |
 
 The full list is available with F1 inside the editor.
 

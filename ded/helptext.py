@@ -105,6 +105,14 @@ HELP_EN = """\
   every 20 seconds and offered back after a crash. If a file changes on
   disk, it is reloaded (or you are asked, if you have unsaved changes).
 
+## Reading books
+  FB2, FB2.ZIP, EPUB, DOCX and ODT files open as books; any text, HTML or
+  Markdown file can be read with Shift+F3 (or File -> Read as book, ded -r file).
+  Pictures are left out, chapters start on a new page, the place is remembered.
+  Right/Left, PgDn/PgUp, Space - turn pages    Tab - contents
+  G - go to page or percent    / - find, N - find next    J - justify lines
+  + / - page width    1 / 2 / 0 - one page, two-page spread, auto    Esc - close
+
 ## Exit
   Alt+X or Ctrl+Q. Unsaved changes are never lost without asking.
 """
@@ -215,6 +223,14 @@ HELP_RU = """\
   автосохраняется каждые 20 секунд и предлагается после сбоя. Если файл
   изменили снаружи, он перечитывается (или задаётся вопрос, если есть правки).
 
+## Чтение книг
+  FB2, FB2.ZIP, EPUB, DOCX и ODT открываются как книги; любой текст, HTML или
+  Markdown можно читать по Shift+F3 (Файл -> Читать как книгу, ded -r файл).
+  Картинки пропускаются, главы начинаются с новой страницы, место запоминается.
+  Вправо/Влево, PgDn/PgUp, Пробел - листать    Tab - оглавление
+  G - страница или процент    / - поиск, N - дальше    J - по ширине
+  + / - ширина страницы    1 / 2 / 0 - одна страница, разворот, авто    Esc - закрыть
+
 ## Выход
   Alt+X или Ctrl+Q. Несохранённые изменения не потеряются без вопроса.
 """
@@ -321,6 +337,14 @@ HELP_FR = """\
   Les fichiers ouverts sont restaurés au démarrage suivant ; le texte non
   enregistré est sauvegardé toutes les 20 secondes et proposé après un plantage.
   Si un fichier change sur le disque, il est rechargé (ou une question est posée).
+
+## Lecture de livres
+  Les fichiers FB2, FB2.ZIP, EPUB, DOCX et ODT s'ouvrent comme des livres ; tout
+  texte, HTML ou Markdown se lit avec Maj+F3 (Fichier -> Lire comme un livre).
+  Les images sont omises, chaque chapitre commence une page, la position est retenue.
+  Droite/Gauche, PgDn/PgUp, Espace - tourner    Tab - sommaire
+  G - page ou pourcentage    / - chercher, N - suivant    J - justifier
+  + / - largeur de page    1 / 2 / 0 - une page, deux pages, auto    Échap - fermer
 
 ## Quitter
   Alt+X ou Ctrl+Q. Les modifications non enregistrées ne sont jamais perdues sans question.

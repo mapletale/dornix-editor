@@ -152,8 +152,13 @@ class UI:
         h = min(h, H - 2)
         return max(0, (H - h) // 2), max(0, (W - w) // 2), h, w
 
+    overlay = None      # a full-screen view (reader) draws the background of its dialogs
+
     def background(self):
-        self.app.draw(show_cursor=False)
+        if self.overlay:
+            self.overlay()
+        else:
+            self.app.draw(show_cursor=False)
 
     def read_key(self):
         k = self.app.keys.read()

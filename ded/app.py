@@ -11,9 +11,10 @@ import time
 import hashlib
 import json
 
-from . import __version__, boxdraw, calc, clipboard, config, encodings, export, syntax, sysinfo
+from . import __version__, books, boxdraw, calc, clipboard, config, encodings, export, syntax, sysinfo
 from .autocorrect import AutoCorrect, load_user_table, user_file as autocorrect_file
 from .hexview import HexView, Source, is_binary
+from .reader import Reader
 from .buffer import Buffer
 from .document import Document, Settings
 from .helptext import help_text
@@ -284,6 +285,9 @@ class App:
                 if path:
                     self.open_path(path)
                 continue
+            if getattr(self.args, "read", False) and os.path.isfile(f):
+                self.read_book_file(f, self.args.encoding)
+                continue
             self.open_path(f, self.args.encoding, quiet=True)
             if line:
                 self.doc.goto_line(line)
@@ -348,6 +352,9 @@ class App:
             if os.path.isdir(path):
                 p = self.ui.file_dialog(_("Open file"), path)
                 return self.open_path(p) if p else None
+            if log and books.is_book_path(path):
+                self.read_book_file(path)
+                return None
             if log and codec is None and is_binary(path):
                 if not self.docs:
                     self.new_doc()          # the dialog needs a background
@@ -1262,6 +1269,7 @@ class App:
             (_("&File"), [
                 (_("&New"), "C-n", "new"), (_("&Open..."), "F3", "open"),
                 (_("&Recent files..."), "", "recent"), None,
+                (_("Open &book..."), "", "open_book"), (_("Read as boo&k"), "S-F3", "read_book"), None,
                 (_("&Save"), "F2", "save"), (_("Save &as..."), "S-F2", "save_as"),
                 (_("Sa&ve all"), "", "save_all"), None,
                 (_("&Encoding for saving..."), "", "set_encoding"),
@@ -3013,6 +3021,45 @@ class App:
                 out.append(w)
         return out[:200]
 
+    # ================================================================ reading mode
+    def read_book_file(self, path, codec=None, data=None, name=None):
+        if not self.docs:
+            self.new_doc()                  # dialogs need a background
+        self.message(_("Opening the book..."))
+        self.draw(show_cursor=False)
+        self.ui.refresh()
+        try:
+            book = books.load(name or path, data=data, codec=codec)
+        except books.BookError as e:
+            self.msg = None
+            self.ui.message(_("Reading mode"), _("Cannot open the book:\n%s\n%s") % (
+                os.path.basename(name or path or ""), e), error=True)
+            return
+        self.msg = None
+        key = os.path.abspath(path) if path else None
+        pos = self.state.book_position(key) if key else None
+        before = (self.cfg.get("reader_justify"), self.cfg.get("reader_width"), self.cfg.get("reader_pages"))
+        pos = Reader(self.ui, book, pos, self.cfg).run()
+        if key:
+            self.state.set_book_position(key, pos)
+            self.state.save()
+        if before != (self.cfg.get("reader_justify"), self.cfg.get("reader_width"), self.cfg.get("reader_pages")):
+            self._save_cfg()
+        self.scr.clear()
+
+    def cmd_open_book(self):
+        p = self.ui.file_dialog(_("Open book"), os.path.dirname(self.doc.buf.path or "") or None)
+        if p:
+            self.read_book_file(p)
+
+    def cmd_read_book(self):
+        b = self.doc.buf
+        if b.path and os.path.isfile(b.path) and not b.modified:
+            return self.read_book_file(b.path, b.encoding)
+        text = "\n".join(self.doc.lines)
+        name = b.name if b.path else "untitled.txt"
+        self.read_book_file(b.path, "utf-8", data=text.encode("utf-8", "surrogateescape"), name=name)
+
     def hex_view_file(self, path):
         try:
             src = Source(path=path)
@@ -3083,7 +3130,7 @@ BIND = {
     "Backspace": "backspace", "Del": "delete", "Tab": "tab", "S-Tab": "unindent",
     "Enter": "newline", "C-e": "delete_eol",
     "M-Ins": "paste_ring", "C-S-v": "paste_ring", "M-/": "complete_word", "C-Space": "complete_word",
-    "M-=": "calc", "C-F9": "calc", "C-F8": "toggle_ws", "M-Right": "complete_word", "C-F3": "hex_view",
+    "M-=": "calc", "C-F9": "calc", "C-F8": "toggle_ws", "S-F3": "read_book", "M-Right": "complete_word", "C-F3": "hex_view",
 }
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}
@@ -3113,6 +3160,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="ded", description=_("Dornix Editor (ded) - a fast console text editor."))
     ap.add_argument("files", nargs="*", help=_("files to open (+N or file:N jumps to a line)"))
     ap.add_argument("-e", "--encoding", help=_("file encoding (utf-8, cp1251, koi8-r, cp866 ...)"))
+    ap.add_argument("-r", "--read", action="store_true",
+                    help=_("open the files in reading mode (FB2, EPUB, DOCX, ODT, TXT, HTML, Markdown)"))
     ap.add_argument("-V", "--version", action="version", version="ded " + __version__)
     args = ap.parse_args(argv)
     if args.encoding:

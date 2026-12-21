@@ -29,6 +29,9 @@ DEFAULTS = {
     "language": "en",
     "autocorrect": True,
     "ruler": False,
+    "reader_justify": False,
+    "reader_width": 66,
+    "reader_pages": "auto",
     "date_format": "%H:%M %d.%m.%Y",
 }
 
@@ -109,6 +112,19 @@ class State:
         self.session = data.get("session") if isinstance(data.get("session"), dict) else {}
         self.bookmarks = data.get("bookmarks", {}) if isinstance(data.get("bookmarks"), dict) else {}
         self.macro = data.get("macro", []) if isinstance(data.get("macro"), list) else []
+        self.books = data.get("books", {}) if isinstance(data.get("books"), dict) else {}
+
+    def book_position(self, path):
+        p = self.books.get(path)
+        if isinstance(p, list) and len(p) == 2 and all(isinstance(x, int) for x in p):
+            return p
+        return None
+
+    def set_book_position(self, path, pos):
+        self.books.pop(path, None)
+        self.books[path] = [int(pos[0]), int(pos[1])]
+        while len(self.books) > self.MAX_POS:
+            self.books.pop(next(iter(self.books)))
 
     def touch(self, path, pos=None):
         path = os.path.abspath(path)
@@ -143,4 +159,5 @@ class State:
     def save(self):
         _save("state.json", {"recent": self.recent, "positions": self.positions,
                              "history": self.history, "session": self.session,
-                             "bookmarks": self.bookmarks, "macro": self.macro})
+                             "bookmarks": self.bookmarks, "macro": self.macro,
+                             "books": self.books})
