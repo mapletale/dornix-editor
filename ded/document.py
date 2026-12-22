@@ -6,8 +6,9 @@ The module does not depend on curses, so it is easy to test.
 import itertools
 import re
 
-from . import boxdraw
+from . import boxdraw, outline
 from .buffer import Buffer
+from .lineview import Filter, Folds, rows_hidden
 from .textutil import (char_width, col_to_x, x_to_col, word_left, word_right,
                        word_bounds, leading_ws, wrap_words, justify_words,
                        display_width, is_word, is_styled, plain_letter)
@@ -20,12 +21,14 @@ class Settings:
         self.auto_indent = True
         self.right_margin = 72
         self.auto_wrap = False
+        self.trash = None       # trash.Trash, if deleted text is kept
         self.__dict__.update(kw)
 
 
 BRACKETS = {"(": ")", "[": "]", "{": "}", "<": ">", "«": "»"}
 CLOSERS = {v: k for k, v in BRACKETS.items()}
 SPOTS_LIMIT = 20
+MANY_ROWS = 1000
 
 
 class Document:
@@ -43,6 +46,7 @@ class Document:
         self.left = 0
         self._draw_mem = None
         self.lang = None        # syntax highlighting language
+        self.blocked = False    # the last key would have joined lines with hidden ones between
 
     # ================================================================ basics
     @property
@@ -93,6 +97,129 @@ class Document:
             spots[:] = [s for s in spots if abs(s[0] - self.r) > 1]
             spots.append([self.r, self.c])
             del spots[:-SPOTS_LIMIT]
+
+    # ================================================================ hidden lines
+    # While the filter is on, commands touch only the lines that are shown. A folded
+    # section is one line for moving around, and copying or deleting its heading takes
+    # the whole section.
+    @property
+    def hidden(self):
+        """One byte per line, 0 = shown; None if all lines are shown."""
+        view = self.buf.filter or self.buf.folds
+        return None if view is None else view.rows
+
+    def next_row(self, r):
+        """The next line shown after r, or None."""
+        hid = self.hidden
+        r = r + 1 if hid is None else hid.find(0, r + 1)
+        return r if 0 <= r < len(self.lines) else None
+
+    def prev_row(self, r):
+        hid = self.hidden
+        r = r - 1 if hid is None else hid.rfind(0, 0, max(0, r))
+        return r if r >= 0 else None
+
+    def step_rows(self, r, n):
+        """The line n shown lines away from r, not going past the ends."""
+        if self.hidden is None:
+            return max(0, min(r + n, len(self.lines) - 1))
+        for _i in range(abs(n)):
+            nr = self.next_row(r) if n > 0 else self.prev_row(r)
+            if nr is None:
+                break
+            r = nr
+        return r
+
+    def shown_rows(self, r1, r2):
+        """Lines r1..r2 that commands may touch: all, or those the filter shows."""
+        if self.buf.filter is None:
+            return range(r1, r2 + 1)
+        rows = self.buf.filter.rows
+        return [r for r in range(r1, r2 + 1) if not rows[r]]
+
+    def snap(self):
+        """Move the cursor off a hidden line, to the nearest shown one."""
+        hid = self.hidden
+        if hid is not None and hid[self.r]:
+            r = self.next_row(self.r) if self.buf.filter else None
+            r = self.prev_row(self.r) if r is None else r
+            if r is not None:
+                self.set_cursor(r, self.c if self.buf.filter else 0)
+
+    def reveal(self):
+        """A jump (go to line, undo, bookmark) may land on a hidden line: show it."""
+        hid = self.hidden
+        if hid is not None and hid[self.r]:
+            (self.buf.filter or self.buf.folds).reveal(self.r)
+            self._drop_empty_folds()
+
+    def set_filter(self, pattern, without=False):
+        """Show only lines with a match (or without one). Return how many there are;
+        if none, nothing changes."""
+        rows = bytearray(bool(pattern.search(line)) == without for line in self.lines)
+        n = rows.count(0)
+        if n:
+            self.buf.filter = Filter(rows)
+            self.clear_sel()
+            self.buf.close_group()
+            self.snap()
+        return n
+
+    def show_all(self):
+        """Switch the filter off. Folded sections stay folded."""
+        self.buf.filter = None
+        self.reveal()
+
+    def _drop_empty_folds(self):
+        if self.buf.folds is not None and not rows_hidden(self.buf.folds.rows):
+            self.buf.folds = None
+
+    def folded(self, r):
+        return self.buf.filter is None and self.buf.folds is not None and self.buf.folds.folded(r)
+
+    def unit_end(self, r):
+        """Last line of the section folded under r, or r."""
+        return self.buf.folds.end(r) if self.folded(r) else r
+
+    def unfold(self, r):
+        if not self.folded(r):
+            return False
+        self.buf.folds.unfold(r)
+        self._drop_empty_folds()
+        return True
+
+    def toggle_fold(self):
+        """Fold the section around the cursor or open the one under it.
+        Return "folded", "unfolded" or None if there is no section."""
+        if self.unfold(self.r):
+            return "unfolded"
+        sec = outline.section_at(self.lines, self.r, self.lang, self.s.tab_width)
+        if sec is None:
+            return None
+        if self.buf.folds is None:
+            self.buf.folds = Folds(len(self.lines))
+        if not self.buf.folds.fold(*sec):
+            return None
+        self.clear_sel()
+        if self.r != sec[0]:
+            self.set_cursor(sec[0], 0)
+        return "folded"
+
+    def fold_all(self):
+        """Fold every section. Return how many there are."""
+        secs = outline.sections(self.lines, self.lang, self.s.tab_width)
+        # one title over the whole text: folding it too would leave a single line
+        while len(secs) > 1 and secs[1][0] <= secs[0][1] and secs[-1][0] <= secs[0][1]:
+            del secs[0]
+        if secs:
+            self.buf.folds = Folds(0)
+            self.buf.folds.rows = outline.fold_rows(secs, len(self.lines))
+            self.clear_sel()
+            self.snap()
+        return len(secs)
+
+    def unfold_all(self):
+        self.buf.folds = None
 
     # ================================================================ selection
     def has_sel(self):
@@ -151,7 +278,7 @@ class Document:
         if self.colsel:
             r1, r2, x1, x2 = self.col_rect()
             out = []
-            for r in range(r1, r2 + 1):
+            for r in self.shown_rows(r1, r2):
                 line = self.lines[r]
                 c1, c2 = self._cols_for_x(line, x1, x2)
                 piece = line[c1:c2]
@@ -159,12 +286,17 @@ class Document:
                 out.append(piece + " " * max(0, pad))
             return "\n".join(out), True
         (r1, c1), (r2, c2) = self.sel_range()
+        if self.buf.filter is not None and r1 != r2:
+            out = [self.lines[r] for r in self.shown_rows(r1, r2)]
+            out[-1] = out[-1][:c2]
+            out[0] = out[0][c1:]
+            return "\n".join(out), False
         return self.buf.get_text(r1, c1, r2, c2), False
 
     def sel_size(self):
         """(lines, characters) of the selection, without building the text: the status
         line asks on every key press, and the block may be the whole file."""
-        if self.colsel:
+        if self.colsel or self.buf.filter is not None:
             text = self.sel_text()[0]
             return text.count("\n") + 1, len(text)
         (r1, c1), (r2, c2) = self.sel_range()
@@ -180,15 +312,27 @@ class Document:
             r2 -= 1
         return r1, r2
 
-    def delete_sel(self):
+    def sel_unit(self):
+        """As sel_lines, with the whole section if the last line is a folded heading."""
+        r1, r2 = self.sel_lines()
+        return r1, self.unit_end(r2)
+
+    def _to_trash(self, text, kind, r):
+        if self.s.trash is not None:
+            self.s.trash.add(text, kind, "%s:%d" % (self.buf.name, r + 1))
+
+    def delete_sel(self, trash=True):
         """Delete the selection (inside an already open undo group)."""
         if not self.has_sel():
             self.clear_sel()
             return False
+        if trash and self.s.trash is not None:
+            self._to_trash(self.sel_text()[0], "column" if self.colsel else "block",
+                           min(self.anchor[0], self.r))
         if self.colsel:
             r1, r2, x1, x2 = self.col_rect()
             first_c = None
-            for r in range(r1, r2 + 1):
+            for r in self.shown_rows(r1, r2):
                 line = self.lines[r]
                 c1, c2 = self._cols_for_x(line, x1, x2)
                 if first_c is None:
@@ -198,15 +342,73 @@ class Document:
             self.set_cursor(r1, first_c or 0)
             return True
         (r1, c1), (r2, c2) = self.sel_range()
+        if self.buf.filter is not None and any(self.buf.filter.rows[r1:r2 + 1]):
+            self._delete_shown(r1, c1, r2, c2)
+            return True
         self.buf.delete(r1, c1, r2, c2)
         self.clear_sel()
         self.set_cursor(r1, c1)
         return True
 
+    def _delete_shown(self, r1, c1, r2, c2):
+        """Delete a block with hidden lines inside: those stay, so the first and the last
+        line of the block are not joined."""
+        self.clear_sel()
+        rows = self.shown_rows(r1 if c1 == 0 else r1 + 1, r2 - 1)
+        self.buf.delete(r2, 0, r2, c2)
+        self._delete_rows(rows)
+        if c1:
+            self.buf.delete(r1, c1, r1, len(self.lines[r1]))
+            self.set_cursor(r1, c1)
+        else:
+            self.set_cursor(r2 - len(rows), 0)
+
+    def _delete_rows(self, rows):
+        """Delete whole lines given by number, in runs of neighbours."""
+        i = len(rows)
+        if i > MANY_ROWS:
+            # moving a long text up line by line is slow: rebuild this part at once
+            r1, r2 = rows[0], rows[-1]
+            gone = set(rows)
+            keep = [r for r in range(r1, r2 + 1) if r not in gone]
+            view = self.buf.filter
+            flags = bytes(view.rows[r] for r in keep)
+            block = [self.lines[r] for r in keep]
+            if r2 + 1 < len(self.lines):
+                self.buf.delete(r1, 0, r2 + 1, 0)
+                if block:
+                    self.buf.insert(r1, 0, "\n".join(block) + "\n")
+            else:
+                self.buf.replace(r1, 0, r2, len(self.lines[r2]), "\n".join(block))
+            view.rows[r1:r1 + len(flags)] = flags
+            return
+        while i:
+            j = i - 1
+            while j and rows[j - 1] == rows[j] - 1:
+                j -= 1
+            a, b = rows[j], rows[i - 1]
+            if b + 1 < len(self.lines):
+                self.buf.delete(a, 0, b + 1, 0)
+            elif a > 0:
+                self.buf.delete(a - 1, len(self.lines[a - 1]), b, len(self.lines[b]))
+            else:
+                self.buf.delete(0, 0, b, len(self.lines[b]))
+            i = j
+
     def select_all(self):
-        self.anchor = (0, 0)
+        first, last = 0, len(self.lines) - 1
+        if self.buf.filter is not None:
+            first, last = self._ends()
+        self.anchor = (first, 0)
         self.colsel = False
-        self.set_cursor(len(self.lines) - 1, len(self.lines[-1]))
+        self.set_cursor(last, len(self.lines[last]))
+
+    def _ends(self):
+        """The first and the last line shown."""
+        hid = self.hidden
+        if hid is None or hid.find(0) < 0:
+            return 0, len(self.lines) - 1
+        return hid.find(0), hid.rfind(0)
 
     def select_word(self):
         s, e = word_bounds(self.line(), self.c)
@@ -219,8 +421,9 @@ class Document:
     def select_line(self):
         self.anchor = (self.r, 0)
         self.colsel = False
-        if self.r + 1 < len(self.lines):
-            self.set_cursor(self.r + 1, 0)
+        below = self.next_row(self.r)
+        if below is not None:
+            self.set_cursor(below, 0)
         else:
             self.set_cursor(self.r, len(self.line()))
 
@@ -239,8 +442,8 @@ class Document:
         if self.c > 0:
             self.c -= 1
             self._skip_zero_left()
-        elif self.r > 0:
-            self.r -= 1
+        elif self.prev_row(self.r) is not None:
+            self.r = self.prev_row(self.r)
             self.c = len(self.line())
         self.want_x = self.cur_x()
 
@@ -248,13 +451,13 @@ class Document:
         if self.c < len(self.line()):
             self.c += 1
             self._skip_zero_right()
-        elif self.r < len(self.lines) - 1:
-            self.r += 1
+        elif self.next_row(self.r) is not None:
+            self.r = self.next_row(self.r)
             self.c = 0
         self.want_x = self.cur_x()
 
     def move_vert(self, n):
-        r = max(0, min(self.r + n, len(self.lines) - 1))
+        r = self.step_rows(self.r, n)
         if r == self.r and n:
             # on the first/last line go to the start/end
             self.set_cursor(r, 0 if n < 0 else len(self.lines[r]))
@@ -272,35 +475,36 @@ class Document:
         self.want_x = self.cur_x()
 
     def move_word_left(self):
-        if self.c == 0 and self.r > 0:
-            self.r -= 1
+        if self.c == 0 and self.prev_row(self.r) is not None:
+            self.r = self.prev_row(self.r)
             self.c = len(self.line())
         else:
             self.c = word_left(self.line(), self.c)
         self.want_x = self.cur_x()
 
     def move_word_right(self):
-        if self.c >= len(self.line()) and self.r < len(self.lines) - 1:
-            self.r += 1
+        if self.c >= len(self.line()) and self.next_row(self.r) is not None:
+            self.r = self.next_row(self.r)
             self.c = 0
         else:
             self.c = word_right(self.line(), self.c)
         self.want_x = self.cur_x()
 
     def move_doc_start(self):
-        self.set_cursor(0, 0)
+        self.set_cursor(self._ends()[0], 0)
 
     def move_doc_end(self):
-        self.set_cursor(len(self.lines) - 1, len(self.lines[-1]))
+        last = self._ends()[1]
+        self.set_cursor(last, len(self.lines[last]))
 
     def move_para(self, d):
-        r = self.r + d
-        n = len(self.lines)
-        while 0 <= r < n and not self.lines[r].strip():
-            r += d
-        while 0 <= r < n and self.lines[r].strip():
-            r += d
-        self.set_cursor(max(0, min(r, n - 1)), 0)
+        step = self.next_row if d > 0 else self.prev_row
+        r = step(self.r)
+        while r is not None and not self.lines[r].strip():
+            r = step(r)
+        while r is not None and self.lines[r].strip():
+            r = step(r)
+        self.set_cursor(self._ends()[d > 0] if r is None else r, 0)
 
     def goto_line(self, n):
         self.clear_sel()
@@ -419,7 +623,17 @@ class Document:
         self.want_x = self.cur_x()
         self._end()
 
+    def _hidden_beside(self, step):
+        """The filter hides the line next to the cursor line: do not join with it."""
+        view = self.buf.filter
+        r = self.r + step
+        self.blocked = (view is not None and not self.has_sel()
+                        and 0 <= r < len(self.lines) and bool(view.rows[r]))
+        return self.blocked
+
     def backspace(self):
+        if self.c == 0 and self._hidden_beside(-1):
+            return
         self._begin("backspace")
         if self.delete_sel():
             pass
@@ -446,6 +660,8 @@ class Document:
         self._end()
 
     def delete(self):
+        if self.c == len(self.line()) and self._hidden_beside(1):
+            return
         self._begin("delete")
         if self.delete_sel():
             pass
@@ -488,22 +704,38 @@ class Document:
         self._end()
 
     # ================================================================ lines
-    def delete_line(self):
+    def delete_line(self, trash=True):
         self._begin("edit")
-        r1, r2 = self.sel_lines()
+        r1, r2 = self.sel_unit()
         self.clear_sel()
         n = len(self.lines)
-        if r2 < n - 1:
-            text = self.buf.delete(r1, 0, r2 + 1, 0)
+        rows = self.shown_rows(r1, r2)
+        text = "\n".join(self.lines[r] for r in rows)
+        if trash:
+            self._to_trash(text, "lines", r1)
+        if len(rows) < r2 - r1 + 1:
+            self._delete_rows(rows)
+        elif r2 < n - 1:
+            self.buf.delete(r1, 0, r2 + 1, 0)
         elif r1 > 0:
-            text = self.buf.delete(r1 - 1, len(self.lines[r1 - 1]), r2, len(self.lines[r2]))
+            self.buf.delete(r1 - 1, len(self.lines[r1 - 1]), r2, len(self.lines[r2]))
             r1 -= 1
         else:
-            text = self.buf.delete(0, 0, r2, len(self.lines[r2]))
+            self.buf.delete(0, 0, r2, len(self.lines[r2]))
         self.r = min(r1, len(self.lines) - 1)
+        self.c = 0
+        self.snap()
         self.c = x_to_col(self.line(), self.want_x, self.s.tab_width)
         self._end()
         return text
+
+    def _folds_part(self, r1, r2):
+        return None if self.buf.folds is None else bytes(self.buf.folds.rows[r1:r2 + 1])
+
+    def _set_folds_part(self, r, part):
+        """Lines were moved or copied together with what is folded in them."""
+        if part is not None and self.buf.folds is not None:
+            self.buf.folds.rows[r:r + len(part)] = part
 
     def duplicate(self):
         self._begin("edit")
@@ -513,39 +745,49 @@ class Document:
             self.buf.insert(r2, c2, text)
             self._end()
             return
-        r1, r2 = self.sel_lines()
-        block = "\n".join(self.lines[r1:r2 + 1])
+        r1, r2 = self.sel_unit()
+        rows = self.shown_rows(r1, r2)
+        block = "\n".join(self.lines[r] for r in rows)
+        folds = self._folds_part(r1, r2)
         self.buf.insert(r2, len(self.lines[r2]), "\n" + block)
-        self.r += r2 - r1 + 1
+        self._set_folds_part(r2 + 1, folds)
+        if len(rows) < r2 - r1 + 1:
+            self.clear_sel()
+            self.r = r2 + 1
+        else:
+            self.r += r2 - r1 + 1
         if self.anchor:
             self.anchor = (self.anchor[0] + r2 - r1 + 1, self.anchor[1])
         self._end()
 
     def move_lines(self, d):
-        r1, r2 = self.sel_lines()
+        r1, r2 = self.sel_unit()
         if d < 0 and r1 == 0 or d > 0 and r2 >= len(self.lines) - 1:
             return
-        self._begin("edit")
-        block = self.lines[r1:r2 + 1]
+        # the neighbour to change places with, possibly a folded section
         if d < 0:
-            above = self.lines[r1 - 1]
-            self.buf.delete(r1 - 1, 0, r2, len(self.lines[r2]))
-            self.buf.insert(r1 - 1, 0, "\n".join(block + [above]))
+            n1, n2 = (r1 - 1 if self.buf.folds is None else self.prev_row(r1)), r1 - 1
         else:
-            below = self.lines[r2 + 1]
-            self.buf.delete(r1, 0, r2 + 1, len(self.lines[r2 + 1]))
-            self.buf.insert(r1, 0, "\n".join([below] + block))
-        self.r += d
+            n1, n2 = r2 + 1, self.unit_end(r2 + 1)
+        self._begin("edit")
+        block, other = self.lines[r1:r2 + 1], self.lines[n1:n2 + 1]
+        fb, fo = self._folds_part(r1, r2), self._folds_part(n1, n2)
+        a, b = min(r1, n1), max(r2, n2)
+        self.buf.delete(a, 0, b, len(self.lines[b]))
+        self.buf.insert(a, 0, "\n".join(block + other if d < 0 else other + block))
+        if fb is not None:
+            self._set_folds_part(a, fb + fo if d < 0 else fo + fb)
+        self.r += d * len(other)
         if self.anchor:
-            self.anchor = (self.anchor[0] + d, self.anchor[1])
+            self.anchor = (self.anchor[0] + d * len(other), self.anchor[1])
         self._end()
 
     def indent(self, d):
-        r1, r2 = self.sel_lines()
+        r1, r2 = self.sel_unit()
         tw = self.s.tab_width
         unit = " " * tw if self.s.expand_tabs else "\t"
         self._begin("edit")
-        for r in range(r1, r2 + 1):
+        for r in self.shown_rows(r1, r2):
             line = self.lines[r]
             if d > 0:
                 if line.strip():
@@ -571,7 +813,8 @@ class Document:
     def strip_trailing(self):
         self._begin("edit")
         count = 0
-        for r, line in enumerate(self.lines):
+        for r in self.shown_rows(0, len(self.lines) - 1):
+            line = self.lines[r]
             s = line.rstrip(" \t")
             if len(s) != len(line):
                 self.buf.delete(r, len(s), r, len(line))
@@ -593,7 +836,7 @@ class Document:
             r1, c1, r2, c2 = 0, 0, len(self.lines) - 1, len(self.lines[-1])
         self._begin("edit")
         count = 0
-        for r in range(r1, r2 + 1):
+        for r in self.shown_rows(r1, r2):
             line = self.lines[r]
             a = c1 if r == r1 else 0
             b = c2 if r == r2 else len(line)
@@ -630,7 +873,7 @@ class Document:
             if self.colsel:
                 r1, r2, x1, x2 = self.col_rect()
                 self._begin("edit")
-                for r in range(r1, r2 + 1):
+                for r in self.shown_rows(r1, r2):
                     c1, c2 = self._cols_for_x(self.lines[r], x1, x2)
                     t = self.lines[r][c1:c2]
                     nt = _case(t, mode)
@@ -644,6 +887,15 @@ class Document:
             if s == e:
                 return
             r1, c1, r2, c2 = self.r, s, self.r, e
+        if self.buf.filter is not None and r1 != r2:
+            self._begin("edit")
+            for r in self.shown_rows(r1, r2):
+                a, b = c1 if r == r1 else 0, c2 if r == r2 else len(self.lines[r])
+                new = _case(self.lines[r][a:b], mode)
+                if new != self.lines[r][a:b]:
+                    self.buf.replace(r, a, r, b, new)
+            self._end()
+            return
         text = self.buf.get_text(r1, c1, r2, c2)
         new = _case(text, mode)
         if new == text:
@@ -744,7 +996,7 @@ class Document:
         m = self.s.right_margin
         tw = self.s.tab_width
         self._begin("edit")
-        for r in range(r1, r2 + 1):
+        for r in self.shown_rows(r1, r2):
             line = self.lines[r]
             text = line.strip()
             if not text:
@@ -776,6 +1028,7 @@ class Document:
     def find(self, pattern, backward=False, wrap=True):
         """Find and select the next match. Return True/'wrapped'/False."""
         n = len(self.lines)
+        skip = self.buf.filter.rows if self.buf.filter is not None else None
         if backward:
             if self.has_sel():
                 r, c = self.sel_range()[0]
@@ -785,6 +1038,8 @@ class Document:
                 rr = (r - i) % n
                 if not wrap and r - i < 0:
                     break
+                if skip and skip[rr]:
+                    continue
                 line = self.lines[rr]
                 limit = c if i == 0 else len(line) + 1
                 last = None
@@ -807,6 +1062,8 @@ class Document:
             rr = (r + i) % n
             if not wrap and r + i >= n:
                 break
+            if skip and skip[rr]:
+                continue
             line = self.lines[rr]
             pos = c if i == 0 else 0
             while pos <= len(line):
@@ -863,7 +1120,7 @@ class Document:
             r1, r2 = 0, len(self.lines) - 1
         count = 0
         self._begin("edit")
-        for r in range(r1, r2 + 1):
+        for r in self.shown_rows(r1, r2):
             line = self.lines[r]
             new, k = pattern.subn(repl if regex else (lambda m: repl), line)
             if k and new != line:

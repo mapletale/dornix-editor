@@ -35,6 +35,7 @@ ded letter.txt           # open (or create) a file
 ded a.txt b.txt          # several windows
 ded report.txt +120      # jump straight to line 120 (or report.txt:120)
 ded -e cp866 old.txt     # force an encoding
+ded -d old.txt new.txt   # compare two files side by side
 ```
 
 Requires Python 3.8+. On Windows, `windows-curses` is installed automatically.
@@ -119,6 +120,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Calculator** (Alt+= or Ctrl+F9): type `12*3+4 =` and press Alt+=; the answer goes after the "=",
   or select an expression. **Add up numbers in block** (Tools): select a column of numbers
   (Alt+Shift+arrows) to get the sum, average, minimum and maximum; the total can be inserted below the column.
+  Without an expression Alt+= opens a calculator window with buttons for the mouse and the keyboard.
 - **Word completion** (Alt+/, Alt+→ or Ctrl+Space): words from open documents; press again for the next match.
 - **Invisible characters** (Ctrl+F8 or View → Show invisible characters), like ¶ in Word: `·` space,
   `→` tab, `°` no-break and other unusual spaces, `¶` line end, and the status bar shows the code of the
@@ -130,6 +132,17 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   Format → Convert styled letters to plain turns them into ordinary letters for real.
 - **No bold font by default**: accents use brighter colors, because many terminals draw bold text wider
   or smeared. View → Bold fonts turns it back on.
+- **Show only lines with a word** (Ctrl+U): everything else is hidden for a while, you edit what was
+  found, and Esc brings the whole text back. Commands touch only the lines you see, so you can replace,
+  copy or delete across them without harming the hidden ones.
+- **Folding** (Alt+-, all at once with Alt+Shift+-): sections under headings in prose and Markdown,
+  indented parts in code. A folded section moves, copies and deletes as one line.
+- **Deleted text** (Shift+F8): a list of deleted lines and blocks. Put any of them back at the cursor
+  without undoing the edits made since. The list lives until the editor is closed.
+- **Comparing two texts** (Window → Compare two texts, or `ded -d old.txt new.txt`): side by side, similar
+  lines opposite each other, changed words highlighted, long lines wrapped. Enter goes to that place in the editor.
+- **Switch off what you do not need**: Tools → Switch features on and off. A feature that is off
+  disappears from the menus and frees its keys.
 - **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
   text or bytes; binary files offer to open this way.
 - **Reading mode for books**: FB2, FB2.ZIP, EPUB, DOCX and ODT files open as books, and any text,
@@ -164,6 +177,8 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 | Alt+Ins | clipboard history | Alt+/ | complete word |
 | Alt+= / Ctrl+F9 | calculator | Ctrl+F3 | hex view |
 | Ctrl+F8 | show invisible characters | Shift+F3 | read as a book |
+| Ctrl+U | show only lines with a word | Shift+F8 | deleted text |
+| Alt+- | fold / open section | Alt+Shift+- | fold / open all sections |
 
 The full list is available with F1 inside the editor.
 
@@ -172,7 +187,8 @@ The full list is available with F1 inside the editor.
 Stored in `~/.config/ded/config.json` (on Windows, `%APPDATA%\ded`) and changed from the
 View and Format menus: language (`"language": "en" | "ru" | "fr"`), cursor shape (`"cursor"`),
 theme, line numbers, tab width, right margin, auto wrap, AutoCorrect (`"autocorrect"`),
-ruler (`"ruler"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
+ruler (`"ruler"`), optional features (`"filter"`, `"folding"`, `"trash"`, `"compare"`,
+`"calc_buttons"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
 
 ## Development
 

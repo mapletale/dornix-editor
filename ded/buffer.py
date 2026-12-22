@@ -47,6 +47,8 @@ class Buffer:
         self.mixed_eol = False  # the file had mixed line endings
         self.spots = []         # places of the latest edits [line, column] (Shift+F5)
         self.edits = 0          # edit counter
+        self.filter = None      # lineview.Filter while only some lines are shown
+        self.folds = None       # lineview.Folds while there are folded sections
 
     # ---------------------------------------------------------- state
     @property
@@ -145,6 +147,9 @@ class Buffer:
             if len(new) > 256:
                 note_edit(line, new, text)
             return r, c + len(text)
+        for view in (self.filter, self.folds):
+            if view is not None:
+                view.insert(r, len(parts) - 1, c == 0 and bool(line))
         if self.marks:
             k = len(parts) - 1
             self.marks = {m + k if (m > r or (m == r and c == 0 and line)) else m for m in self.marks}
@@ -167,6 +172,15 @@ class Buffer:
                 note_edit(line, new)
             return text
         text = self.get_text(r1, c1, r2, c2)
+        if self.filter is not None or self.folds is not None:
+            keep = None
+            if c1 == c2 == 0:
+                keep = "last"
+            elif c1 == len(self.lines[r1]) and c2 == len(self.lines[r2]):
+                keep = "first"
+            for view in (self.filter, self.folds):
+                if view is not None:
+                    view.delete(r1, r2, keep)
         self.lines[r1:r2 + 1] = [self.lines[r1][:c1] + self.lines[r2][c2:]]
         if self.marks:
             k = r2 - r1
@@ -219,6 +233,7 @@ class Buffer:
         self.lines = text.split("\n")
         self.marks = set()
         self.spots = []
+        self.filter = self.folds = None
         self.undo_stack.clear()
         self.redo_stack.clear()
         self._cur = None

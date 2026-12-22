@@ -417,7 +417,7 @@ class UI:
         for i in range(h):
             self.put(y + i, x, "█" if pos <= i < pos + thumb else "░", a)
 
-    def form(self, title, fields, width=60):
+    def form(self, title, fields, width=60, hint=None):
         """Form with input fields and check boxes.
 
         fields: list of dicts:
@@ -458,8 +458,7 @@ class UI:
                     if i == focus:
                         cur = (yy, x + 4)
                     yy += 1
-            hint = _("Enter - OK   Esc - cancel   Tab - next field")
-            self.put(y + h - 2, x + 3, hint, self.pal["dialog_hot"], w - 6)
+            self.put(y + h - 2, x + 3, hint or _("Enter - OK   Esc - cancel   Tab - next field"), self.pal["dialog_hot"], w - 6)
             self.refresh(cur)
             k = self.read_key()
             f = fields[focus]
