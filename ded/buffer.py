@@ -1,5 +1,6 @@
 """Text buffer: lines, edits with undo/redo, loading and saving."""
 
+import errno
 import os
 import tempfile
 import time
@@ -10,6 +11,8 @@ from .textutil import note_edit
 
 MERGEABLE = {"type", "space", "backspace", "delete", "draw"}
 UNDO_LIMIT = 5000
+# the folder does not let us create or swap files, but the file itself may still be writable
+NO_REPLACE = {errno.EACCES, errno.EPERM, errno.EBUSY, errno.EXDEV, errno.EROFS}
 
 
 class Group:
@@ -38,6 +41,7 @@ class Buffer:
         self._cur = None
         self._pending = ("edit", (0, 0))
         self.saved_id = 0
+        self._oldest_id = 0     # state before the first group still in the undo history
         self.mtime = None
         self.marks = set()      # bookmarks (line numbers)
         self.mixed_eol = False  # the file had mixed line endings
@@ -47,7 +51,7 @@ class Buffer:
     # ---------------------------------------------------------- state
     @property
     def state_id(self):
-        return self.undo_stack[-1].id if self.undo_stack else 0
+        return self.undo_stack[-1].id if self.undo_stack else self._oldest_id
 
     @property
     def modified(self):
@@ -90,7 +94,7 @@ class Buffer:
             self._next_id += 1
             self.undo_stack.append(g)
             if len(self.undo_stack) > UNDO_LIMIT:
-                del self.undo_stack[0]
+                self._oldest_id = self.undo_stack.pop(0).id
             self.redo_stack.clear()
             self._cur = g
         self._cur.ops.append(op)
@@ -101,8 +105,7 @@ class Buffer:
         if not self.undo_stack:
             return None
         g = self.undo_stack.pop()
-        for op in reversed(g.ops):
-            kind, r, c, text = op
+        for kind, r, c, text in reversed(g.ops):
             if kind == "i":
                 r2, c2 = self._end_pos(r, c, text)
                 self._delete(r, c, r2, c2)
@@ -213,13 +216,13 @@ class Buffer:
 
     def set_text(self, text):
         """Replace the whole content (without undo history)."""
-        self.lines = text.split("\n") or [""]
+        self.lines = text.split("\n")
         self.marks = set()
         self.spots = []
         self.undo_stack.clear()
         self.redo_stack.clear()
         self._cur = None
-        self.saved_id = 0
+        self.saved_id = self._oldest_id = 0
 
     # ---------------------------------------------------------- files
     def load(self, path, codec=None):
@@ -262,40 +265,81 @@ class Buffer:
         path = path or self.path
         data = self.encode()
         real = os.path.realpath(path)
-        directory = os.path.dirname(real) or "."
-        mode = None
-        if os.path.exists(real):
-            mode = os.stat(real).st_mode & 0o7777
-            if backup:
-                try:
-                    with open(real, "rb") as src, open(real + "~", "wb") as dst:
-                        dst.write(src.read())
-                except OSError:
-                    pass
-        fd, tmp = tempfile.mkstemp(prefix=".ded-", dir=directory)
         try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            if mode is not None:
-                os.chmod(tmp, mode)
-            else:
-                umask = os.umask(0)
-                os.umask(umask)
-                os.chmod(tmp, 0o666 & ~umask)
-            os.replace(tmp, real)
-        except BaseException:
+            old = os.stat(real)
+        except OSError:
+            old = None
+        if old is not None and backup:
             try:
-                os.unlink(tmp)
+                with open(real, "rb") as src, open(real + "~", "wb") as dst:
+                    dst.write(src.read())
             except OSError:
                 pass
-            raise
+        if not self._replace_file(real, data, old):
+            self._overwrite_file(real, data)
         self.path = path
         self.readonly = False
         self.close_group()
         self.saved_id = self.state_id
         try:
             self.mtime = os.stat(real).st_mtime
+        except OSError:
+            pass
+
+    @staticmethod
+    def _replace_file(real, data, old):
+        """Write a temporary file next to the target and swap it in, so a crash cannot leave
+        half a file. Return False if the folder does not allow it for an existing file."""
+        try:
+            fd, tmp = tempfile.mkstemp(prefix=".ded-", dir=os.path.dirname(real) or ".")
+        except OSError as e:
+            if old is not None and e.errno in NO_REPLACE:
+                return False
+            raise
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            if old is not None:
+                _keep_owner(tmp, old)
+                os.chmod(tmp, old.st_mode & 0o7777)
+            else:
+                umask = os.umask(0)
+                os.umask(umask)
+                os.chmod(tmp, 0o666 & ~umask)
+            try:
+                os.replace(tmp, real)
+            except OSError as e:
+                if old is None or e.errno not in NO_REPLACE:
+                    raise
+                os.unlink(tmp)
+                return False
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        return True
+
+    @staticmethod
+    def _overwrite_file(real, data):
+        """Write into the existing file (a writable file in a protected folder, a mounted file)."""
+        with open(real, "r+b") as f:
+            f.write(data)
+            f.truncate()
+            f.flush()
+            os.fsync(f.fileno())
+
+
+def _keep_owner(path, old):
+    """Give the new file the owner of the old one, so "sudo ded file" does not take it over."""
+    if not hasattr(os, "chown"):
+        return
+    new = os.stat(path)
+    if (new.st_uid, new.st_gid) != (old.st_uid, old.st_gid):
+        try:
+            os.chown(path, old.st_uid, old.st_gid)
         except OSError:
             pass

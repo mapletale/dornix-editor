@@ -4,6 +4,7 @@ import ast
 import math
 import operator
 import re
+import warnings
 from decimal import Decimal, InvalidOperation
 
 _BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
@@ -16,6 +17,10 @@ _FUNCS = {"sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
           "abs": abs, "round": round, "floor": math.floor, "ceil": math.ceil,
           "min": min, "max": max, "deg": math.degrees, "rad": math.radians}
 _CONST = {"pi": math.pi, "e": math.e, "π": math.pi}
+
+
+MAX_EXPR = 500          # longest expression, characters
+MAX_BITS = 13000        # largest whole number, about 3900 digits
 
 
 class CalcError(ValueError):
@@ -44,7 +49,8 @@ def _ev(node):
         return node.value
     if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
         a, b = _ev(node.left), _ev(node.right)
-        if isinstance(node.op, ast.Pow) and abs(b) > 10000:
+        if isinstance(node.op, ast.Pow) and (abs(b) > 10000 or isinstance(a, int)
+                                             and a.bit_length() * abs(b) > MAX_BITS):
             raise CalcError("too big")
         return _BIN[type(node.op)](a, b)
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UN:
@@ -60,15 +66,17 @@ def _ev(node):
 def evaluate(expr):
     """Evaluate an expression; return (number, decimal_comma). Raises CalcError."""
     s, comma = normalize(expr)
-    if not s or len(s) > 500:
+    if not s or len(s) > MAX_EXPR:
         raise CalcError("empty")
     try:
-        tree = ast.parse(s, mode="eval")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")     # "5 (3)": a warning would be printed over the screen
+            tree = ast.parse(s, mode="eval")
         v = _ev(tree)
     except CalcError:
         raise
     except (SyntaxError, TypeError, ValueError, ZeroDivisionError, OverflowError) as e:
-        raise CalcError(str(e))
+        raise CalcError(str(e)) from None
     if isinstance(v, complex):
         raise CalcError("complex")
     return v, comma
@@ -83,7 +91,10 @@ def fmt(v, comma=False):
         else:
             out = format(v, ".12g")
             return out.replace(".", ",") if comma else out
-    return str(v)
+    try:
+        return str(v)
+    except ValueError:      # Python limits how long a printed number may be
+        raise CalcError("too big") from None
 
 
 def eval_tail(text):
@@ -94,7 +105,7 @@ def eval_tail(text):
     t = text.rstrip()
     if t.endswith("="):
         t = t[:-1]
-    for i in range(len(t)):
+    for i in range(max(0, len(t) - MAX_EXPR), len(t)):
         if i and (t[i - 1].isalnum() or t[i - 1] in "._"):
             continue
         part = t[i:].strip()

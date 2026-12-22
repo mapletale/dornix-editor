@@ -74,7 +74,7 @@ class Speller:
     def _load_user(self):
         if self.user_dict and os.path.exists(self.user_dict):
             try:
-                with open(self.user_dict, encoding="utf-8") as f:
+                with open(self.user_dict, encoding="utf-8-sig", errors="replace") as f:
                     self.words = {w.strip().lower() for w in f if w.strip()}
             except OSError:
                 pass
@@ -182,8 +182,4 @@ def _check_cached(sp, word, version):
 
 @lru_cache(maxsize=4096)
 def _errors_cached(sp, line, version):
-    out = []
-    for m in WORD_RE.finditer(line):
-        if not sp.check(m.group()):
-            out.append((m.start(), m.end()))
-    return tuple(out)
+    return tuple(m.span() for m in WORD_RE.finditer(line) if not sp.check(m.group()))

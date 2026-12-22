@@ -20,6 +20,7 @@ The module does not depend on curses and only uses the standard library.
 """
 
 import html
+import io
 import os
 import posixpath
 import re
@@ -81,7 +82,7 @@ def clean(text):
 
 def is_separator(text):
     t = text.strip()
-    return bool(t) and len(t) <= 40 and bool(_SEP.match(t)) and not t.strip(".")  == ""
+    return bool(t) and len(t) <= 40 and bool(_SEP.match(t)) and t.strip(".") != ""
 
 
 def _add(blocks, kind, text):
@@ -134,14 +135,14 @@ def load(path, data=None, codec=None):
             with open(path, "rb") as f:
                 data = f.read()
         except OSError as e:
-            raise BookError(str(e))
+            raise BookError(str(e)) from None
     name = os.path.basename(path or "")
     low = name.lower()
     if low.endswith((".epub", ".docx", ".odt", ".fb2.zip")) and data[:2] != b"PK":
         raise BookError("the file is damaged or is not really %s" % low.rsplit(".", 1)[-1].upper())
     try:
         if data[:2] == b"PK" and not low.endswith((".docx", ".odt")):
-            with zipfile.ZipFile(_bytes_io(data)) as z:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
                 names = z.namelist()
                 if "META-INF/container.xml" in names or low.endswith(".epub"):
                     book = load_epub(z)
@@ -151,10 +152,10 @@ def load(path, data=None, codec=None):
                         raise BookError("no book inside the archive")
                     book = load_fb2(z.read(fb2[0]))
         elif low.endswith(".docx"):
-            with zipfile.ZipFile(_bytes_io(data)) as z:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
                 book = load_docx(z)
         elif low.endswith(".odt"):
-            with zipfile.ZipFile(_bytes_io(data)) as z:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
                 book = load_odt(z)
         elif low.endswith(".fb2") or b"<FictionBook" in data[:2000]:
             book = load_fb2(data)
@@ -170,18 +171,13 @@ def load(path, data=None, codec=None):
     except BookError:
         raise
     except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, LookupError) as e:
-        raise BookError(str(e))
+        raise BookError(str(e)) from None
     if not book.title:
         book.title = re.sub(r"\.(fb2\.zip|[^.]+)$", "", name, flags=re.I)
     book = _finish(book)
     if not any(ch.blocks for ch in book.chapters):
         raise BookError("no text found")
     return book
-
-
-def _bytes_io(data):
-    import io
-    return io.BytesIO(data)
 
 
 # ---------------------------------------------------------------- FB2
@@ -350,7 +346,6 @@ def _fb2_title(title):
 
 
 def _fb2_body(body, book):
-    sections = _children(body, "section")
     title = _child(body, "title")
     intro = Chapter(None)
     for el in body:
@@ -358,16 +353,12 @@ def _fb2_body(body, book):
         if tag in ("title", "section", "image"):
             continue
         _fb2_block(el, intro.blocks)
-    if title is not None and not book.chapters:
-        # the body title usually repeats author and book name: shown on the title page
-        pass
-    elif title is not None:
+    # the title of the first body usually repeats author and book name: shown on the title page
+    if title is not None and book.chapters:
         intro.title = _fb2_title(title)
     if intro.blocks or intro.title:
         book.chapters.append(intro)
-    if not sections:
-        return
-    for sec in sections:
+    for sec in _children(body, "section"):
         ch = Chapter(_fb2_title(_child(sec, "title")) or None)
         for el in sec:
             tag = _local(el.tag)
@@ -428,9 +419,7 @@ def _fb2_block(el, blocks, quote=False):
                     elif vt in ("title", "subtitle"):
                         _add(blocks, "h", _plain(v))
                 _add(blocks, "gap", "")
-            elif ct == "text-author":
-                _add(blocks, "a", _plain(c))
-            elif ct == "date":
+            elif ct in ("text-author", "date"):
                 _add(blocks, "a", _plain(c))
         _add(blocks, "gap", "")
     elif tag in ("epigraph", "cite", "annotation"):
@@ -582,7 +571,12 @@ class _HTMLBlocks(HTMLParser):
             self.buf.append("\x01")
 
     def handle_startendtag(self, tag, attrs):
+        # <script src="..."/> and <title/> are complete here: no end tag will follow
+        if tag.lower() in _SKIP_TAGS:
+            return
         self.handle_starttag(tag, attrs)
+        if tag.lower() not in _VOID:
+            self.handle_endtag(tag)
 
     def handle_data(self, data):
         if self.skip:
@@ -657,6 +651,15 @@ def _same(a, b):
     return k(a) == k(b)
 
 
+def _split_level(items):
+    """Heading level that starts a new chapter: the highest one, or the next one
+    when the highest is used once, for the title of the book."""
+    levels = sorted({lv for kind, _t, lv, _i in items if kind == "h" and lv})
+    if len(levels) > 1 and sum(1 for kind, _t, lv, _i in items if kind == "h" and lv == levels[0]) == 1:
+        return levels[1]
+    return levels[0] if levels else 1
+
+
 def _toc_level(items, breaks):
     """Heading level of the chapters the table of contents points at (0 if unknown)."""
     levels = []
@@ -676,11 +679,7 @@ def load_html(text):
     items = html_items(text)
     m = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
     book = Book(html.unescape(clean(m.group(1))) if m else "", fmt="html")
-    levels = sorted({lv for k, _t, lv, _i in items if k == "h" and lv})
-    split = levels[0] if levels else 1
-    if len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
-        split = levels[1]        # a single h1 is the book title
-    book.chapters = _items_to_chapters(items, split)
+    book.chapters = _items_to_chapters(items, _split_level(items))
     return book
 
 
@@ -746,9 +745,6 @@ def load_epub(z):
         entries = by_file.get(href, [])
         first_title = next((t for f, t in entries if not f), None)
         breaks = {f: t for f, t in entries if f} or None
-        if first_title is None and breaks:
-            # the file starts before the first listed anchor
-            first_title = None
         level = _toc_level(items, breaks) if breaks else (0 if entries else 1)
         chs = _items_to_chapters(items, level, first_title, breaks)
         if chs and chs[0].title is None and book.chapters:
@@ -855,17 +851,12 @@ def load_docx(z):
             items.extend(_docx_para(el, styles))
         elif t == "tbl":
             for tr in el.iter(_W + "tr"):
-                cells = []
-                for tc in tr.iter(_W + "tc"):
-                    cells.append(" ".join(clean(_docx_text(p)) for p in tc.iter(_W + "p")).strip())
+                cells = [" ".join(clean(_docx_text(p)) for p in tc.iter(_W + "p")).strip()
+                         for tc in tr.iter(_W + "tc")]
                 line = " | ".join(c for c in cells if c)
                 if line:
                     items.append(("p", line, 0, []))
-    levels = sorted({lv for k, _t, lv, _i in items if k == "h"})
-    split = levels[0] if levels else 1
-    if levels and len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
-        split = levels[1]
-    book.chapters = _items_to_chapters(items, split)
+    book.chapters = _items_to_chapters(items, _split_level(items))
     return book
 
 
@@ -940,11 +931,7 @@ def load_odt(z):
     if office_text is None:
         raise BookError("no text in the document")
     _odt_walk(office_text, items)
-    levels = sorted({lv for k, _t, lv, _i in items if k == "h"})
-    split = levels[0] if levels else 1
-    if levels and len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
-        split = levels[1]
-    book.chapters = _items_to_chapters(items, split)
+    book.chapters = _items_to_chapters(items, _split_level(items))
     return book
 
 
@@ -1199,7 +1186,7 @@ def load_markdown(text):
             items.append(("h", _md_inline(m.group(2)), len(m.group(1)), []))
             i += 1
             continue
-        if para and i + 1 <= len(lines) and re.match(r"^(=+|-+)\s*$", s) and len(para) == 1:
+        if len(para) == 1 and re.match(r"^(=+|-+)\s*$", s):
             t = para.pop()
             flush()
             items.append(("h", _md_inline(t), 1 if s[0] == "=" else 2, []))
@@ -1242,10 +1229,9 @@ def load_markdown(text):
     flush()
     book = Book(fmt="md")
     levels = sorted({lv for k, _t, lv, _i in items if k == "h"})
-    split = levels[0] if levels else 1
-    if len(levels) > 1 and sum(1 for k, _t, lv, _i in items if k == "h" and lv == split) == 1:
-        book.title = next(t for k, t, lv, _i in items if k == "h" and lv == split)
-        items = [it for it in items if not (it[0] == "h" and it[2] == split)]
-        split = levels[1]
+    split = _split_level(items)
+    if levels and split != levels[0]:
+        book.title = next(t for k, t, lv, _i in items if k == "h" and lv == levels[0])
+        items = [it for it in items if not (it[0] == "h" and it[2] == levels[0])]
     book.chapters = _items_to_chapters(items, split)
     return book

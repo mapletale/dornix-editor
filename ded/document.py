@@ -3,6 +3,7 @@
 The module does not depend on curses, so it is easy to test.
 """
 
+import itertools
 import re
 
 from . import boxdraw
@@ -159,6 +160,16 @@ class Document:
             return "\n".join(out), True
         (r1, c1), (r2, c2) = self.sel_range()
         return self.buf.get_text(r1, c1, r2, c2), False
+
+    def sel_size(self):
+        """(lines, characters) of the selection, without building the text: the status
+        line asks on every key press, and the block may be the whole file."""
+        if self.colsel:
+            text = self.sel_text()[0]
+            return text.count("\n") + 1, len(text)
+        (r1, c1), (r2, c2) = self.sel_range()
+        chars = sum(map(len, itertools.islice(self.lines, r1, r2))) + (r2 - r1) - c1 + c2
+        return r2 - r1 + 1, chars
 
     def sel_lines(self):
         """Range of lines touched by the selection (or the current line)."""
@@ -684,7 +695,7 @@ class Document:
     def _format_para(self, r1, r2, justify):
         lines = self.lines[r1:r2 + 1]
         first = leading_ws(lines[0])
-        rest = leading_ws(lines[1]) if len(lines) > 1 else ("" if first else "")
+        rest = leading_ws(lines[1]) if len(lines) > 1 else ""
         words = " ".join(lines).split()
         new = wrap_words(words, self.s.right_margin, first.replace("\t", " " * self.s.tab_width),
                          rest.replace("\t", " " * self.s.tab_width), justify)
@@ -780,7 +791,7 @@ class Document:
                 for m in pattern.finditer(line):
                     if m.start() >= limit:
                         break
-                    if m.end() > m.start() and (i > 0 or m.start() < limit):
+                    if m.end() > m.start():
                         last = m
                 if last is not None:
                     self.anchor = (rr, last.end())
@@ -797,8 +808,7 @@ class Document:
             if not wrap and r + i >= n:
                 break
             line = self.lines[rr]
-            start = c if i == 0 else 0
-            pos = start
+            pos = c if i == 0 else 0
             while pos <= len(line):
                 m = pattern.search(line, pos)
                 if not m:
@@ -822,20 +832,29 @@ class Document:
         (r1, c1), (r2, c2) = self.sel_range()
         if r1 != r2:
             return None
-        return pattern.fullmatch(self.lines[r1], c1, c2)
+        # match against the whole line, so that lookahead sees the text after the selection
+        m = pattern.match(self.lines[r1], c1)
+        return m if m and m.end() == c2 else None
 
     def replace_current(self, pattern, repl, regex=False):
-        m = self.selection_matches(pattern)
-        if not m:
+        """Replace the selection if it is a match, as one undo step."""
+        if not self.selection_matches(pattern):
             return False
-        new = m.expand(repl) if regex else repl
-        (r1, c1), (r2, c2) = self.sel_range()
         self._begin("edit")
-        self.buf.replace(r1, c1, r2, c2, new)
-        self.clear_sel()
-        self.set_cursor(r1, c1 + len(new))
+        self.replace_match(pattern, repl, regex)
         self._end()
         return True
+
+    def replace_match(self, pattern, repl, regex=False):
+        """Replace the selected match (inside an already open undo group). Return how much
+        longer the line got."""
+        m = self.selection_matches(pattern)
+        new = m.expand(repl) if regex else repl
+        (r, c1), (_r, c2) = self.sel_range()
+        self.buf.replace(r, c1, r, c2, new)
+        self.clear_sel()
+        self.set_cursor(r, c1 + len(new))
+        return len(new) - (c2 - c1)
 
     def replace_all(self, pattern, repl, regex=False, in_selection=False):
         if in_selection and self.has_sel():
@@ -846,10 +865,7 @@ class Document:
         self._begin("edit")
         for r in range(r1, r2 + 1):
             line = self.lines[r]
-            if regex:
-                new, k = pattern.subn(repl, line)
-            else:
-                new, k = pattern.subn(lambda m: repl, line)
+            new, k = pattern.subn(repl if regex else (lambda m: repl), line)
             if k and new != line:
                 self.buf.replace(r, 0, r, len(line), new)
             count += k
@@ -894,7 +910,7 @@ class Document:
             conns = list(mem[2])   # true connections of the line end
         else:
             conns = list(boxdraw.connections(old))
-        conns[direction] = style if style else 0
+        conns[direction] = style
         if style == 0 and not any(conns):
             new = " "
         else:
@@ -907,32 +923,40 @@ class Document:
         """Draw a box around the rectangular selection."""
         if not self.has_sel():
             return False
-        ar, ac = self.anchor
-        r1, r2 = sorted((ar, self.r))
-        c1, c2 = sorted((ac, self.c))
-        if r1 == r2 or c1 == c2:
+        tw = self.s.tab_width
+        if self.colsel:
+            r1, r2, x1, x2 = self.col_rect()
+        else:
+            ar, ac = self.anchor
+            r1, r2 = sorted((ar, self.r))
+            x1, x2 = sorted((col_to_x(self.lines[ar], ac, tw), self.cur_x()))
+        if r1 == r2 or x1 == x2:
             return False
-        save = (self.r, self.c)
+        row, x = self.r, self.vx()
         self.clear_sel()
         self._begin("edit")
         for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                if r in (r1, r2) or c in (c1, c2):
-                    self._pad(r, c + 1)
-                    old = self.lines[r][c]
-                    conns = list(boxdraw.connections(old))
-                    if r in (r1, r2) and c > c1:
-                        conns[boxdraw.LEFT] = style
-                    if r in (r1, r2) and c < c2:
-                        conns[boxdraw.RIGHT] = style
-                    if c in (c1, c2) and r > r1:
-                        conns[boxdraw.UP] = style
-                    if c in (c1, c2) and r < r2:
-                        conns[boxdraw.DOWN] = style
-                    new = boxdraw.char_for(conns, style)
-                    if new != old:
-                        self.buf.replace(r, c, r, c + 1, new)
-        self.set_cursor(*save)
+            edge = r in (r1, r2)
+            for cx in range(x1, x2 + 1) if edge else (x1, x2):
+                side = cx in (x1, x2)
+                missing = cx + 1 - display_width(self.lines[r], tw)
+                if missing > 0:
+                    self.buf.insert(r, len(self.lines[r]), " " * missing)
+                c = x_to_col(self.lines[r], cx, tw)
+                old = self.lines[r][c]
+                conns = list(boxdraw.connections(old))
+                if edge and cx > x1:
+                    conns[boxdraw.LEFT] = style
+                if edge and cx < x2:
+                    conns[boxdraw.RIGHT] = style
+                if side and r > r1:
+                    conns[boxdraw.UP] = style
+                if side and r < r2:
+                    conns[boxdraw.DOWN] = style
+                new = boxdraw.char_for(conns, style)
+                if new != old:
+                    self.buf.replace(r, c, r, c + 1, new)
+        self.set_cursor(row, x_to_col(self.lines[row], x, tw))
         self._end()
         return True
 

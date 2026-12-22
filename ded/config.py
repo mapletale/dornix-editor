@@ -36,6 +36,10 @@ DEFAULTS = {
 }
 
 
+# allowed numbers: a zero tab width typed into config.json must not stop the editor
+LIMITS = {"tab_width": (1, 16), "right_margin": (10, 1000), "reader_width": (24, 120)}
+
+
 def config_dir():
     if sys.platform == "win32":
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
@@ -69,10 +73,12 @@ def load_keys():
 
 def _load(name):
     try:
-        with open(os.path.join(config_dir(), name), encoding="utf-8") as f:
-            return json.load(f)
+        # utf-8-sig: Windows Notepad may add a BOM
+        with open(os.path.join(config_dir(), name), encoding="utf-8-sig") as f:
+            data = json.load(f)
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _save(name, data):
@@ -92,6 +98,9 @@ def load_config():
     data = _load("config.json")
     for k, v in data.items():
         if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
+            if k in LIMITS:
+                lo, hi = LIMITS[k]
+                v = max(lo, min(v, hi))
             cfg[k] = v
     return cfg
 
@@ -100,25 +109,34 @@ def save_config(cfg):
     _save("config.json", cfg)
 
 
+def _pair(p):
+    """A saved [line, column] or [chapter, block], or None if it is damaged."""
+    if isinstance(p, list) and len(p) == 2 and all(isinstance(x, int) for x in p):
+        return p
+    return None
+
+
 class State:
     MAX_RECENT = 20
     MAX_POS = 300
 
     def __init__(self):
         data = _load("state.json")
-        self.recent = [p for p in data.get("recent", []) if isinstance(p, str)]
-        self.positions = data.get("positions", {}) if isinstance(data.get("positions"), dict) else {}
-        self.history = data.get("history", {}) if isinstance(data.get("history"), dict) else {}
-        self.session = data.get("session") if isinstance(data.get("session"), dict) else {}
-        self.bookmarks = data.get("bookmarks", {}) if isinstance(data.get("bookmarks"), dict) else {}
-        self.macro = data.get("macro", []) if isinstance(data.get("macro"), list) else []
-        self.books = data.get("books", {}) if isinstance(data.get("books"), dict) else {}
+
+        def get(key, kind):
+            value = data.get(key)
+            return value if isinstance(value, kind) else kind()
+
+        self.recent = [p for p in get("recent", list) if isinstance(p, str)]
+        self.positions = get("positions", dict)
+        self.history = get("history", dict)
+        self.session = get("session", dict)
+        self.bookmarks = get("bookmarks", dict)
+        self.macro = get("macro", list)
+        self.books = get("books", dict)
 
     def book_position(self, path):
-        p = self.books.get(path)
-        if isinstance(p, list) and len(p) == 2 and all(isinstance(x, int) for x in p):
-            return p
-        return None
+        return _pair(self.books.get(path))
 
     def set_book_position(self, path, pos):
         self.books.pop(path, None)
@@ -139,10 +157,7 @@ class State:
                 self.positions.pop(next(iter(self.positions)))
 
     def position(self, path):
-        p = self.positions.get(os.path.abspath(path))
-        if isinstance(p, list) and len(p) == 2:
-            return p
-        return None
+        return _pair(self.positions.get(os.path.abspath(path)))
 
     def add_history(self, key, value):
         if not value:

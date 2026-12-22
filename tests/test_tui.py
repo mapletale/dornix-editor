@@ -5,6 +5,7 @@ Windows has no pseudo-terminal, so these tests are skipped there.
 
 import os
 import select
+import signal
 import struct
 import sys
 import time
@@ -293,4 +294,98 @@ def test_read_text_file_as_book(term, tmp_path):
     t.keys("\x1b[C")
     t.wait_for("Длинный абзац")
     t.keys(ESC)
+    t.quit()
+
+
+def test_fast_typed_macro_keeps_all_keys(term, tmp_path):
+    f = tmp_path / "m.txt"
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("\x1bm")
+    t.keys("abcdef\x1bm")                           # all in one go, as with key repeat
+    t.wait_for("Macro recorded: 6 keys")
+    t.keys("\x1bp", F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "abcdefabcdef"
+
+
+def test_soft_wrap_column_after_typing(term, tmp_path):
+    f = tmp_path / "w.txt"
+    f.write_text("0123456789\n" * 4, encoding="utf-8")
+    t = term(f, cfg={"word_wrap": True, "autocorrect": False})
+    t.keys(DOWN, "abcde", DOWN, "X", F2)            # X goes under the end of what was typed
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8").split("\n")[2] == "01234X56789"
+
+
+def test_replace_all_from_the_middle_goes_around_once(term, tmp_path):
+    f = tmp_path / "r.txt"
+    f.write_text("a a a a\na\n", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("\x1b[C" * 3, "\x12", "a", "\t", "aa", ENTER)     # Ctrl+R from the middle of the line
+    t.wait_for("How to replace?")
+    t.keys("a")
+    t.wait_for("Replace this occurrence?")
+    t.keys("y", "a")
+    t.wait_for("Replaced: 5")
+    t.keys(F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "aa aa aa aa\naa\n"
+
+
+def test_enter_opens_the_file_picked_in_the_list(term, tmp_path):
+    (tmp_path / "docs").mkdir()
+    for name in ("report1.txt", "report2.txt"):
+        (tmp_path / "docs" / name).write_text("text of " + name, encoding="utf-8")
+    t = term(tmp_path / "docs" / "report1.txt")
+    t.keys("\x1bOR", "rep", DOWN, ENTER)
+    t.wait_for("text of report2.txt")
+    t.quit()
+
+
+def test_save_asks_when_the_file_changed_on_disk(term, tmp_path):
+    f = tmp_path / "c.txt"
+    f.write_text("one\n", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("x")
+    f.write_text("from another program\n", encoding="utf-8")
+    os.utime(str(f), (1, 1))
+    t.keys(F2, wait=0.1)
+    t.wait_for("Save anyway")
+    t.keys("n")
+    assert f.read_text(encoding="utf-8") == "from another program\n"
+    t.wait_for("Keep mine")
+    t.keys("k", F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "xone\n"
+
+
+@pytest.mark.parametrize("sig", ["SIGHUP", "SIGTERM"])
+def test_closed_terminal_window_keeps_unsaved_text(term, tmp_path, sig):
+    f = tmp_path / "h.txt"
+    f.write_text("start\n", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("unsaved ")
+    t.wait_for("unsaved start")
+    os.kill(t.pid, getattr(signal, sig))
+    end = time.time() + 5
+    while t.exited is None and time.time() < end:
+        t.pump(0.1)
+    assert t.exited is not None
+    assert f.read_text(encoding="utf-8") == "start\n"
+    t = term(f, cfg={"autocorrect": False})
+    t.wait_for("Restore it?")
+    t.keys("y")
+    t.wait_for("unsaved start")
+    t.quit()
+
+
+def test_paste_into_an_open_menu_is_ignored(term, tmp_path):
+    t = term(tmp_path / "p.txt")
+    t.keys(F10, "\x1b[200~pasted\x1b[201~", ESC, ESC)
+    assert t.alive()                                # DED_DEBUG: an error would end the editor
+    assert "pasted" not in t.text()
     t.quit()

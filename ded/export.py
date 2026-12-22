@@ -2,6 +2,7 @@
 
 import html
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -12,16 +13,27 @@ from xml.sax.saxutils import escape
 MONO = "Consolas, 'DejaVu Sans Mono', 'Courier New', monospace"
 
 
+# characters XML does not allow, and halves of undecodable bytes
+_NOT_XML = re.compile("[\x00-\x08\x0b-\x1f\ufffe\uffff]")
+_BROKEN = re.compile("[\ud800-\udfff]")
+
+
+def _encodable(text):
+    """Bytes that could not be decoded are kept in the text as surrogates; show them as U+FFFD."""
+    return _BROKEN.sub("\ufffd", text)
+
+
 def to_html(text, title="Document"):
     return ("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n<title>%s</title>\n"
             "<style>body{margin:2em;background:#fff;color:#111}"
             "pre{font-family:%s;font-size:11pt;line-height:1.25;white-space:pre-wrap}</style>\n"
-            "</head><body><pre>%s</pre></body></html>\n" % (html.escape(title), MONO, html.escape(text)))
+            "</head><body><pre>%s</pre></body></html>\n" % (html.escape(_encodable(title)), MONO,
+                                                              html.escape(_encodable(text))))
 
 
 def to_rtf(text):
     out = [r"{\rtf1\ansi\ansicpg1252\uc1\deff0{\fonttbl{\f0\fmodern Courier New;}}\f0\fs20 "]
-    for i, line in enumerate(text.split("\n")):
+    for i, line in enumerate(_encodable(text).split("\n")):
         if i:
             out.append("\\par\n")
         for ch in line:
@@ -58,6 +70,7 @@ _RELS = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 
 
 def to_docx(text, path):
+    text = _NOT_XML.sub("", _encodable(text))
     paras = []
     rpr = ('<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>'
            '<w:sz w:val="20"/></w:rPr>')
