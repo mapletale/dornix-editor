@@ -436,7 +436,7 @@ def test_filter_edit_and_show_all(term, tmp_path):
 def test_fold_by_key_and_open_by_mouse(term, tmp_path):
     f = tmp_path / "f.md"
     f.write_text("# One\ntext one\n# Two\ntext two\n", encoding="utf-8")
-    t = term(f)
+    t = term(f, cfg={"spell_check": False})
     t.keys(DOWN, ALT_MINUS)
     t.wait_for("+1")
     assert "text one" not in t.text() and "text two" in t.text()
@@ -482,10 +482,12 @@ def test_compare_two_files(term, tmp_path, size):
 
 def test_calculator_window_by_mouse(term, tmp_path):
     f = tmp_path / "c.txt"
-    t = term(f, cfg={"autocorrect": False})
+    # loading the dictionaries keeps Python busy for a second, and curses merges the clicks
+    # that arrive meanwhile
+    t = term(f, cfg={"autocorrect": False, "spell_check": False})
     t.keys(ALT_EQ)
     t.wait_for("Esc close")                         # the last thing drawn
-    for label, expr in (("  7  ", " 7 "), ("  ×  ", " 7× "), ("  8  ", " 7×8 "), ("  =  ", "7×8 =")):
+    for label, expr in (("  7  ", "= 7 "), ("  ×  ", " 7× "), ("  8  ", " 7×8 "), ("  =  ", "7×8 =")):
         y, x = at(t, label)
         click(t, y, x + 2)
         t.wait_for(expr)
