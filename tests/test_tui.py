@@ -16,6 +16,7 @@ pyte = pytest.importorskip("pyte")
 if sys.platform == "win32":
     pytest.skip("no pty on Windows", allow_module_level=True)
 
+import curses  # noqa: E402
 import fcntl  # noqa: E402
 import pty  # noqa: E402
 import termios  # noqa: E402
@@ -388,4 +389,132 @@ def test_paste_into_an_open_menu_is_ignored(term, tmp_path):
     t.keys(F10, "\x1b[200~pasted\x1b[201~", ESC, ESC)
     assert t.alive()                                # DED_DEBUG: an error would end the editor
     assert "pasted" not in t.text()
+    t.quit()
+
+
+# ---------------------------------------------------------------- 0.6
+CTRL_U, ALT_MINUS, SHIFT_F8, ALT_EQ = "\x15", "\x1b-", "\x1b[19;2~", "\x1b="
+
+
+def click(t, y, x):
+    """Left button at screen cell (y, x), counted from 0, in the form this terminal uses."""
+    curses.setupterm("xterm-256color", os.open(os.devnull, os.O_WRONLY))
+    if (curses.tigetstr("kmous") or b"").endswith(b"<"):
+        t.keys("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1))
+    else:
+        t.keys("\x1b[M" + chr(32) + chr(33 + x) + chr(33 + y) + "\x1b[M" + chr(35) + chr(33 + x) + chr(33 + y))
+
+
+def at(t, needle):
+    for y, line in enumerate(t.screen.display):
+        if needle in line:
+            return y, line.index(needle)
+    raise AssertionError("%r not on screen:\n%s" % (needle, t.text()))
+
+
+def test_filter_edit_and_show_all(term, tmp_path):
+    f = tmp_path / "f.txt"
+    f.write_text("apple 1\npear 2\napple 3\n", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False, "spell_check": False})
+    t.keys(CTRL_U)
+    t.wait_for("Show only lines with")
+    t.keys("apple", ENTER)
+    t.wait_for("SHOWN: 2 of 4")
+    assert "pear" not in t.text()
+    t.keys(DOWN, "x")
+    t.wait_for("xapple 3")
+    t.keys("\x1b[1;3A")                              # Alt+Up would cross the hidden line
+    t.wait_for("Some lines are hidden")
+    t.keys(ESC)
+    t.wait_for("pear 2")
+    t.keys(F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "apple 1\npear 2\nxapple 3\n"
+
+
+def test_fold_by_key_and_open_by_mouse(term, tmp_path):
+    f = tmp_path / "f.md"
+    f.write_text("# One\ntext one\n# Two\ntext two\n", encoding="utf-8")
+    t = term(f)
+    t.keys(DOWN, ALT_MINUS)
+    t.wait_for("+1")
+    assert "text one" not in t.text() and "text two" in t.text()
+    click(t, *at(t, "►"))
+    t.wait_for("text one")
+    t.keys("\x1b_")
+    t.wait_for("Sections folded: 2")
+    assert "text" not in t.text().split("Sections")[0]
+    t.quit()
+
+
+def test_deleted_line_comes_back(term, tmp_path):
+    f = tmp_path / "f.txt"
+    f.write_text("one\ntwo\nthree\n", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("\x0b", "later ", SHIFT_F8)               # Ctrl+K, then edit
+    t.wait_for("f.txt:1  one")
+    t.keys(ENTER)
+    t.wait_for("Put back")
+    t.keys(F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "one\nlater two\nthree\n"
+
+
+@pytest.mark.parametrize("size", [(24, 80), (16, 60), (24, 120)])
+def test_compare_two_files(term, tmp_path, size):
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    a.write_text("same\nold words\nend\n", encoding="utf-8")
+    b.write_text("same\nnew words\nend\nmore\n", encoding="utf-8")
+    t = term("-d", a, b, rows=size[0], cols=size[1], cfg={"autocorrect": False})
+    t.wait_for("Difference 1 of 2")
+    assert "old words" in t.text() and "new words" in t.text()
+    t.keys("\x1b[C")
+    t.wait_for("Difference 2 of 2")
+    t.keys("\x1b[D", "\t", ENTER)                    # edit the right side at the first difference
+    t.wait_for("File")
+    t.keys("X", F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert b.read_text(encoding="utf-8") == "same\nXnew words\nend\nmore\n"
+
+
+def test_calculator_window_by_mouse(term, tmp_path):
+    f = tmp_path / "c.txt"
+    t = term(f, cfg={"autocorrect": False})
+    t.keys(ALT_EQ)
+    t.wait_for("Esc close")                         # the last thing drawn
+    for label, expr in (("  7  ", " 7 "), ("  ×  ", " 7× "), ("  8  ", " 7×8 "), ("  =  ", "7×8 =")):
+        y, x = at(t, label)
+        click(t, y, x + 2)
+        t.wait_for(expr)
+    t.wait_for("= 56")
+    click(t, *at(t, "Ins insert"))
+    t.keys(F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "56"
+
+
+@pytest.mark.parametrize("size,termname", [((24, 80), "linux"), ((24, 80), "vt100"), ((16, 50), "xterm-256color"),
+                                           ((10, 40), "xterm-256color")])
+def test_calculator_on_other_screens(term, tmp_path, size, termname):
+    t = term(tmp_path / "c.txt", rows=size[0], cols=size[1], term=termname)
+    t.keys(ALT_EQ, "2", "+", "3", ENTER)
+    t.wait_for("5")
+    t.keys(ESC, ESC)
+    t.quit()
+
+
+def test_switched_off_feature_leaves_menu_and_key(term, tmp_path):
+    t = term(tmp_path / "s.txt", cfg={"filter": False, "calc_buttons": False})
+    t.keys(CTRL_U)
+    t.wait_for("not assigned")
+    t.keys("\x1bs")
+    t.wait_for("Replace...")
+    assert "Show only" not in t.text()
+    t.keys(ESC, ALT_EQ)
+    t.wait_for("Expression")
+    t.keys(ESC)
     t.quit()

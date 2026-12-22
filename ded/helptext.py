@@ -105,6 +105,22 @@ HELP_EN = """\
   every 20 seconds and offered back after a crash. If a file changes on
   disk, it is reloaded (or you are asked, if you have unsaved changes).
 
+## Long texts
+  Ctrl+U                  - show only the lines with a word (or without it). Commands
+                            touch only the lines you see: replace, copy, delete, case...
+                            Esc or Ctrl+U shows the whole text again
+  Alt+-                   - fold the section around the cursor, again to open it (a click
+                            on ► works too). Sections are headings in prose and Markdown,
+                            indented parts in code. A folded section is moved (Alt+Up/Down),
+                            copied and deleted as one line.  Alt+Shift+- folds or opens all
+  Shift+F8                - deleted lines and blocks: put one back at the cursor without
+                            undoing later edits. Kept until the editor is closed
+  Window -> Compare       - two texts side by side, differences in color. Also ded -d A B.
+                            Right/Left - next/previous, Tab - side, Enter - edit there
+  Calculator (Alt+=)      - click the buttons or type; ( ) ^ sqrt(2) work too. Arrows and
+                            Space choose a button, PgUp - earlier sums, Ins - into the text
+  Tools -> Switch features on and off: hide what you do not need
+
 ## Reading books
   FB2, FB2.ZIP, EPUB, DOCX and ODT files open as books; any text, HTML or
   Markdown file can be read with Shift+F3 (or File -> Read as book, ded -r file).
@@ -223,6 +239,23 @@ HELP_RU = """\
   автосохраняется каждые 20 секунд и предлагается после сбоя. Если файл
   изменили снаружи, он перечитывается (или задаётся вопрос, если есть правки).
 
+## Длинные тексты
+  Ctrl+U                  - показать только строки со словом (или без него). Команды
+                            действуют только на видимые строки: замена, копирование,
+                            удаление, регистр... Esc или Ctrl+U возвращает весь текст
+  Alt+-                   - свернуть раздел вокруг курсора, ещё раз - развернуть (можно
+                            щёлкнуть по ►). Разделы - это заголовки в тексте и Markdown,
+                            части с отступом в коде. Свёрнутый раздел переносится
+                            (Alt+вверх/вниз), копируется и удаляется как одна строка.
+                            Alt+Shift+- сворачивает или разворачивает все
+  Shift+F8                - удалённые строки и блоки: вернуть любой к курсору, не отменяя
+                            более поздних правок. Хранятся до выхода из редактора
+  Окна -> Сравнить        - два текста рядом, отличия цветом. Или ded -d A B.
+                            Вправо/Влево - след./пред., Tab - сторона, Enter - править там
+  Калькулятор (Alt+=)     - нажимайте кнопки мышью или печатайте; можно ( ) ^ sqrt(2).
+                            Стрелки и пробел - выбор кнопки, PgUp - прежние, Ins - в текст
+  Сервис -> Отключаемые функции: убрать то, что не нужно
+
 ## Чтение книг
   FB2, FB2.ZIP, EPUB, DOCX и ODT открываются как книги; любой текст, HTML или
   Markdown можно читать по Shift+F3 (Файл -> Читать как книгу, ded -r файл).
@@ -337,6 +370,22 @@ HELP_FR = """\
   Les fichiers ouverts sont restaurés au démarrage suivant ; le texte non
   enregistré est sauvegardé toutes les 20 secondes et proposé après un plantage.
   Si un fichier change sur le disque, il est rechargé (ou une question est posée).
+
+## Textes longs
+  Ctrl+U                  - n'afficher que les lignes avec un mot (ou sans). Les commandes
+                            ne touchent que les lignes visibles : remplacer, copier,
+                            supprimer... Échap ou Ctrl+U affiche tout le texte
+  Alt+-                   - replier la section autour du curseur, encore pour l'ouvrir (ou
+                            cliquer sur ►). Titres en prose et Markdown, retraits dans le
+                            code. Une section repliée se déplace, se copie et se supprime
+                            comme une ligne.  Alt+Maj+- replie ou ouvre tout
+  Maj+F8                  - lignes et blocs supprimés : en remettre un au curseur sans
+                            annuler la suite. Gardés jusqu'à la fermeture de l'éditeur
+  Fenêtres -> Comparer    - deux textes côte à côte, différences en couleur. Ou ded -d A B.
+                            Droite/Gauche - suiv./préc., Tab - côté, Entrée - modifier
+  Calculatrice (Alt+=)    - cliquer ou taper ; ( ) ^ sqrt(2) aussi. Flèches et Espace -
+                            choisir un bouton, PgPréc - calculs passés, Inser - insérer
+  Outils -> Choix des fonctions : masquer ce qui ne sert pas
 
 ## Lecture de livres
   Les fichiers FB2, FB2.ZIP, EPUB, DOCX et ODT s'ouvrent comme des livres ; tout

@@ -28,6 +28,8 @@ THEMES = {
             "list_sel_dir": (255, 31, "b"),
             "shadow": (242, 233, ""), "error": (255, 124, "b"),
             "draw_cursor": (16, 214, ""), "match": (16, 179, ""),
+            "diff_add": (252, 22, ""), "diff_del": (252, 52, ""), "diff_chg": (255, 239, ""),
+            "calc_num": (255, 242, ""), "calc_op": (214, 235, ""), "calc_eq": (16, 214, ""),
         },
     },
     "lexicon": {
@@ -54,6 +56,8 @@ THEMES = {
             "list_sel_dir": (11, 0, "b"),
             "shadow": (8, 0, ""), "error": (15, 1, "b"),
             "draw_cursor": (0, 11, ""), "match": (0, 3, ""),
+            "diff_add": (15, 2, ""), "diff_del": (15, 1, ""), "diff_chg": (11, 4, ""),
+            "calc_num": (15, 4, ""), "calc_op": (0, 6, ""), "calc_eq": (15, 1, ""),
         },
     },
     "light": {
@@ -80,6 +84,8 @@ THEMES = {
             "list_sel_dir": (255, 25, "b"),
             "shadow": (245, 250, ""), "error": (255, 160, "b"),
             "draw_cursor": (255, 166, ""), "match": (232, 222, ""),
+            "diff_add": (232, 194, ""), "diff_del": (232, 224, ""), "diff_chg": (232, 230, ""),
+            "calc_num": (232, 231, ""), "calc_op": (25, 250, ""), "calc_eq": (255, 166, ""),
         },
     },
     "terminal": {
@@ -106,6 +112,8 @@ THEMES = {
             "list_sel_dir": (3, 4, "b"),
             "shadow": (8, 0, ""), "error": (7, 1, "b"),
             "draw_cursor": (0, 3, ""), "match": (0, 3, ""),
+            "diff_add": (0, 2, ""), "diff_del": (7, 1, ""), "diff_chg": (3, -1, ""),
+            "calc_num": (7, 0, ""), "calc_op": (0, 6, ""), "calc_eq": (0, 3, ""),
         },
     },
 }
@@ -174,6 +182,8 @@ MONO = {
     "input": _U, "input_focus": _R, "button": 0, "button_sel": _R | _B,
     "sel": _R, "list_sel": _R, "list_dir": _B, "list_sel_dir": _R | _B,
     "error": _R | _B, "draw_cursor": _R, "match": _U,
+    "diff_add": _R, "diff_del": _R, "diff_chg": _B,
+    "calc_num": 0, "calc_op": _B, "calc_eq": _R,
 }
 
 
@@ -182,6 +192,7 @@ class Palette:
         self.attrs = {}
         self.border = BORDERS["round"]
         self.name = None
+        self.tiles = False      # buttons can be drawn as colored tiles
 
     def apply(self, name, bold=False):
         """Bold is off by default: many terminals draw it as a wider or smeared font
@@ -193,55 +204,51 @@ class Palette:
         self.border = BORDERS[theme["border"]]
         has_color = curses.has_colors()
         ncolors = curses.COLORS if has_color else 0
-        pair = 1
-        for role, (fg, bg, flags) in theme["colors"].items():
-            attr = 0
-            if "b" in flags and bold:
-                attr |= curses.A_BOLD
-            if has_color and pair < curses.COLOR_PAIRS:
-                if ncolors < 256:
-                    fg, fb = to8(fg, False)
-                    bg, _ = to8(bg, True)
-                    if fb:
-                        attr |= curses.A_BOLD
-                    if fg == bg and fg >= 0:
-                        fg = 7 if bg == 0 else 0
+        pairs = {}          # the same two colors share one pair: 8-color terminals have only 64
+
+        def color(fg, bg, attr):
+            """Attribute with these colors, or None if the terminal has no more pairs."""
+            if ncolors < 256:
+                fg, fb = to8(fg, False)
+                bg, _x = to8(bg, True)
+                if fb:
+                    attr |= curses.A_BOLD
+                if fg == bg and fg >= 0:
+                    fg = 7 if bg == 0 else 0
+            n = pairs.get((fg, bg))
+            if n is None:
+                n = len(pairs) + 1
+                if n >= curses.COLOR_PAIRS:
+                    return None
                 try:
-                    curses.init_pair(pair, fg, bg)
-                    attr |= curses.color_pair(pair)
+                    curses.init_pair(n, fg, bg)
                 except curses.error:
-                    pass
-                pair += 1
-            else:
-                attr = MONO.get(role, 0)
-            self.attrs[role] = attr
+                    return attr
+                pairs[fg, bg] = n
+            return attr | curses.color_pair(n)
+
+        for role, (fg, bg, flags) in theme["colors"].items():
+            attr = curses.A_BOLD if "b" in flags and bold else 0
+            full = color(fg, bg, attr) if has_color else None
+            self.attrs[role] = MONO.get(role, 0) if full is None else full
         # syntax highlighting: the role's text color on the normal and current line background
         for role, (fg, flags) in theme.get("syntax", {}).items():
             for suffix, base in (("", "text"), ("_cur", "curline")):
-                attr = 0
-                if "b" in flags and bold:
-                    attr |= curses.A_BOLD
+                attr = curses.A_BOLD if "b" in flags and bold else 0
                 if "u" in flags:
                     attr |= curses.A_UNDERLINE
-                bfg, bbg, _f = theme["colors"][base]
-                if has_color and pair < curses.COLOR_PAIRS:
-                    f, b = fg, bbg
-                    if ncolors < 256:
-                        f, fb = to8(f, False)
-                        b, _x = to8(b, True)
-                        if fb:
-                            attr |= curses.A_BOLD
-                        if f == b and f >= 0:
-                            f = 7 if b == 0 else 0
-                    try:
-                        curses.init_pair(pair, f, b)
-                        attr |= curses.color_pair(pair)
-                    except curses.error:
-                        pass
-                    pair += 1
-                else:
-                    attr |= self.attrs.get(base, 0)
-                self.attrs["syn_" + role + suffix] = attr
+                full = color(fg, theme["colors"][base][1], attr) if has_color else None
+                self.attrs["syn_" + role + suffix] = attr | self.attrs.get(base, 0) if full is None else full
+        # upper and lower edges of calculator buttons: half blocks in the button's color
+        self.tiles = has_color
+        panel = theme["colors"]["dialog"][1]
+        for role in ("calc_num", "calc_op", "calc_eq", "button_sel"):
+            bg = theme["colors"][role][1]
+            edge = None
+            if has_color and (ncolors >= 256 or to8(bg, True)[0] != to8(panel, True)[0]):
+                edge = color(to8(bg, True)[0] if ncolors < 256 else bg, panel, 0)
+            self.attrs[role + "_edge"] = edge or 0
+            self.tiles = self.tiles and edge is not None
 
     def __getitem__(self, role):
         return self.attrs.get(role, 0)

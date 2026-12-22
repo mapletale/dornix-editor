@@ -14,6 +14,8 @@ import sys
 import time
 
 from . import __version__, books, boxdraw, calc, clipboard, config, encodings, export, syntax, sysinfo
+from .calcpad import CalcPad, fits as calcpad_fits
+from .compare import CompareView
 from .autocorrect import AutoCorrect, load_user_table, user_file as autocorrect_file
 from .hexview import HexView, Source, is_binary
 from .reader import Reader
@@ -26,6 +28,7 @@ from .textutil import cells_from, col_to_x, x_to_col, display_width, wrap_points
 from .syntax import highlight
 from .spell import Speller
 from .themes import Palette, THEMES, THEME_ORDER
+from .trash import Trash
 from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
 
 WINDOWS = sys.platform == "win32"
@@ -109,6 +112,8 @@ class App:
                                  auto_indent=self.cfg["auto_indent"],
                                  right_margin=self.cfg["right_margin"],
                                  auto_wrap=self.cfg["auto_wrap"])
+        self.trash = Trash()
+        self.settings.trash = self.trash if self.cfg["trash"] else None
         self.docs = []
         self.panes = []
         self.active = 0
@@ -144,6 +149,8 @@ class App:
         self._comp = None           # word completion state
         self._back_i = None         # position in the list of edit spots (Shift+F5)
         self.ruler_y = None
+        self.clip_lines = None      # this text was cut or copied as whole lines
+        self.compared = None        # the text the last comparison was made with
         self.autocorrect = AutoCorrect(self.cfg["language"], load_user_table())
         self.menus = self._build_menus()
 
@@ -321,6 +328,9 @@ class App:
         self._recover_untitled()
         if goto:
             self.doc.goto_line(goto)
+        if getattr(self.args, "diff", False) and len(self.docs) > 1:
+            self.show_doc(self.docs[0])
+            self._compare(self.docs[0], self.docs[1])
 
     # ================================================================ documents
     @property
@@ -688,15 +698,17 @@ class App:
             while r < d.r and rows < h:
                 rows += len(self._wp(pane, r)) - sub
                 sub = 0
-                r += 1
+                r = d.next_row(r)
+                if r is None:
+                    r = d.r
             rows += k - sub
             if rows >= h:
                 r, sub = d.r, k
                 for _i in range(h - 1):
                     if sub > 0:
                         sub -= 1
-                    elif r > 0:
-                        r -= 1
+                    elif d.prev_row(r) is not None:
+                        r = d.prev_row(r)
                         sub = len(self._wp(pane, r)) - 1
                 pane.top, pane.top_sub = r, sub
             return
@@ -704,7 +716,11 @@ class App:
         if d.r < pane.top:
             pane.top = d.r
         elif d.r >= pane.top + h:
-            pane.top = d.r - h + 1
+            hid = d.hidden
+            if hid is None:
+                pane.top = d.r - h + 1
+            elif hid.count(0, pane.top, d.r) >= h:
+                pane.top = d.step_rows(d.r, 1 - h)
         cx = d.vx()
         if cx < pane.left:
             pane.left = max(0, cx - w // 4)
@@ -718,13 +734,13 @@ class App:
         out = []
         r = pane.top
         if not self.cfg["word_wrap"]:
-            while len(out) < pane.h and r < n:
+            while len(out) < pane.h and r is not None and r < n:
                 out.append((r, 0, len(d.lines[r]), pane.left, True))
-                r += 1
+                r = d.next_row(r)
             return out
         tw = self.settings.tab_width
         sub = pane.top_sub
-        while len(out) < pane.h and r < n:
+        while len(out) < pane.h and r is not None and r < n:
             line = d.lines[r]
             starts = self._wp(pane, r)
             if sub >= len(starts):
@@ -736,7 +752,7 @@ class App:
                 if len(out) >= pane.h:
                     break
             sub = 0
-            r += 1
+            r = d.next_row(r)
         return out
 
     def draw_pane(self, pane, W, active):
@@ -746,13 +762,21 @@ class App:
         n = len(d.lines)
         wrap = self.cfg["word_wrap"]
         marks = d.buf.marks
+        if active:
+            d.reveal()
+        hid = d.hidden
+        folds = d.buf.folds is not None and d.buf.filter is None
         gw = len(str(n)) + 2 if self.cfg["line_numbers"] else 0
-        gw = max(gw, 5) if gw else (2 if marks else 0)
+        gw = max(gw, 5) if gw else (2 if marks or folds else 0)
         pane.text_x = gw
         pane.text_w = max(1, W - gw)
         if active and self.follow:
             self._scroll_to_cursor(pane)
         pane.top = max(0, min(pane.top, n - 1))
+        if hid is not None and hid[pane.top]:
+            above = d.prev_row(pane.top)
+            pane.top = above if above is not None else d.next_row(pane.top) or 0
+            pane.top_sub = 0
         show_ws = self.cfg["show_whitespace"]
         margin = None
         if not wrap and (self.cfg["show_margin"] or self.settings.auto_wrap):
@@ -791,6 +815,8 @@ class App:
                 self.ui.put(y, 0, num, p["linenum_cur"] if (active and r == d.r) else p["linenum"])
                 if first and r in marks:
                     self.ui.put(y, 0, "\u25a0", p["linenum_cur"])
+                if first and folds and d.folded(r):
+                    self.ui.put(y, gw - 1, "►", p["linenum_cur"])
             s = e = -1
             eol_sel = False
             cx1 = cx2 = -1
@@ -895,6 +921,8 @@ class App:
                 if show_ws and last_seg and eol_x is not None and left <= eol_x < right:
                     self.ui.put(y, pane.text_x + eol_x - left, "\u00b6",
                                 p["sel"] if eol_sel else spec)
+            if folds and last_seg and d.folded(r) and last_x >= left:
+                self.ui.put(y, min(rest_x + 1, W - 8), " +%d " % (d.unit_end(r) - r), p["tabs"])
             if active and r == d.r and (s0 <= d.c < e0 or (d.c == e0 and last_seg) or (not wrap)):
                 if cur is None:
                     cx = pane.text_x + vx - left
@@ -920,6 +948,8 @@ class App:
         parts = []   # (text, color, priority: higher is dropped first on a narrow screen)
         if self.draw_mode:
             parts.append((_(" BOX: %s ") % _(DRAW_STYLES[self.draw_style][1]), p["status_acc"], 1))
+        if b.filter is not None:
+            parts.append((_(" SHOWN: %d of %d ") % (b.filter.rows.count(0), len(d.lines)), p["status_acc"], 1))
         if d.has_sel():
             parts.append((_(" %s: %d ln %d ch ") % ((_("Column") if d.colsel else _("Block"),) + d.sel_size()),
                           p["status_hi"], 4))
@@ -1004,6 +1034,10 @@ class App:
             self.msg = None
         try:
             self.handle(k)
+            self.doc.reveal()
+            if self.doc.blocked:
+                self.doc.blocked = False
+                self.message(_("The next line is hidden by the filter"))
         except Exception as e:  # the editor must not crash because a command failed
             self.message(_("Error: %s") % e, error=True)
             if os.environ.get("DED_DEBUG"):
@@ -1031,7 +1065,7 @@ class App:
         if base in MOVE_KEYS and k not in self.bind:
             return self._move(base, mods)
         cmd = self.bind.get(k)
-        if cmd:
+        if cmd and self._available(cmd):
             return self.execute(cmd)
         if k.startswith("M-") and len(k) == 3:
             # Alt+letter opens a menu
@@ -1064,6 +1098,8 @@ class App:
             if self.draw_mode:
                 self.draw_mode = False
                 return
+            if d.buf.filter is not None and not d.has_sel():
+                return self._filter_off()
             d.clear_sel()
             return
         self.message(_("Key %s is not assigned") % k)
@@ -1086,17 +1122,17 @@ class App:
             if step < 0:
                 if k > 0:
                     r, k2 = d.r, k - 1
-                elif d.r > 0:
-                    r = d.r - 1
+                elif d.prev_row(d.r) is not None:
+                    r = d.prev_row(d.r)
                     k2 = len(self._wp(pane, r)) - 1
                 else:
-                    d.set_cursor(0, 0)
+                    d.set_cursor(d.r, 0)
                     break
             else:
                 if k + 1 < len(starts):
                     r, k2 = d.r, k + 1
-                elif d.r + 1 < len(d.lines):
-                    r, k2 = d.r + 1, 0
+                elif d.next_row(d.r) is not None:
+                    r, k2 = d.next_row(d.r), 0
                 else:
                     d.set_cursor(d.r, len(d.line()))
                     break
@@ -1157,10 +1193,10 @@ class App:
         elif name == "End":
             d.move_end()
         elif name == "PgUp":
-            self.pane.top = max(0, self.pane.top - page)
+            self.pane.top = d.step_rows(self.pane.top, -page)
             d.move_vert(-page)
         elif name == "PgDn":
-            self.pane.top = min(max(0, len(d.lines) - 1), self.pane.top + page)
+            self.pane.top = d.step_rows(self.pane.top, page)
             d.move_vert(page)
         elif name == "C-Left":
             d.move_word_left()
@@ -1205,7 +1241,7 @@ class App:
         if bs & curses.BUTTON4_PRESSED or bs & _BUTTON5:
             pane = self._pane_at(my) or self.pane
             delta = -3 if bs & curses.BUTTON4_PRESSED else 3
-            pane.top = max(0, min(len(pane.doc.lines) - 1, pane.top + delta))
+            pane.top = pane.doc.step_rows(pane.top, delta)
             if pane is self.pane:
                 self.follow = False
             return
@@ -1242,6 +1278,8 @@ class App:
                 mx = 10 ** 6
         else:
             r, s0, e0, left = 0, 0, len(d.lines[0]), 0
+        if pressed and mx < pane.text_x and row < len(pane.rowmap) and s0 == 0 and d.unfold(r):
+            return          # a click on "►" beside the line opens the section
         x = max(0, left + mx - pane.text_x)
         c = x_to_col(d.lines[r], x, self.settings.tab_width)
         c = max(s0, min(c, e0))
@@ -1287,7 +1325,26 @@ class App:
         return None
 
     # ================================================================ menu
+    def _available(self, cmd):
+        """Is the command not switched off in Tools -> Switch features?"""
+        cfg = getattr(self, "cfg", config.DEFAULTS)
+        return all(cfg[key] for key, _label, cmds in FEATURES if cmd in cmds)
+
     def _build_menus(self):
+        menus = []
+        for title, items in self._all_menus():
+            out = []
+            for it in items:
+                if it is None and (not out or out[-1] is None):
+                    continue
+                if it is None or self._available(it[2]):
+                    out.append(it)
+            if out[-1] is None:
+                out.pop()
+            menus.append((title, out))
+        return menus
+
+    def _all_menus(self):
         return [
             (_("&File"), [
                 (_("&New"), "C-n", "new"), (_("&Open..."), "F3", "open"),
@@ -1310,7 +1367,8 @@ class App:
                 (_("Select &all"), "C-a", "select_all"), None,
                 (_("&Delete line"), "F8", "delete_line"), (_("Dup&licate line"), "C-d", "duplicate"),
                 (_("Mo&ve line up"), "M-Up", "line_up"), (_("Move line do&wn"), "M-Down", "line_down"),
-                (_("Delete to &end of line"), "C-e", "delete_eol"), None,
+                (_("Delete to &end of line"), "C-e", "delete_eol"),
+                (_("Deleted te&xt..."), "S-F8", "trash"), None,
                 (_("Word completio&n"), "M-/", "complete_word"),
                 (_("&Insert date and time"), "F5", "insert_datetime"), None,
                 (_("&Symbol table..."), "C-t", "symbols"),
@@ -1319,6 +1377,7 @@ class App:
             (_("&Search"), [
                 (_("&Find..."), "F7", "find"), (_("Find &next"), "S-F7", "find_next"),
                 (_("Find &previous"), "M-F7", "find_prev"), (_("&Replace..."), "C-r", "replace"), None,
+                (_("&Show only lines with..."), "C-u", "filter"), None,
                 (_("&Go to line..."), "C-g", "goto"), (_("Back to last &edit"), "S-F5", "go_back"), (_("Matching &bracket"), "C-]", "match_bracket"),
             ]),
             (_("&Block"), [
@@ -1365,12 +1424,15 @@ class App:
                 (_("Word w&rap"), "M-z", "toggle_word_wrap"),
                 (_("S&yntax highlighting"), "", "toggle_syntax"),
                 (_("Synta&x language..."), "", "syntax_lang"), None,
+                (_("Fold or o&pen section"), "M--", "toggle_fold"),
+                (_("Fold or open e&very section"), "M-_", "fold_all"), None,
                 (_("&Language..."), "", "language"),
             ]),
             (_("&Window"), [
                 (_("&Next"), "F6", "next_doc"), (_("&Previous"), "S-F6", "prev_doc"),
                 (_("&List of windows..."), "M-0", "window_list"), None,
-                (_("&Split screen"), "C-\\", "split"), (_("&Other half"), "F12", "other_pane"),
+                (_("&Split screen"), "C-\\", "split"), (_("&Other half"), "F12", "other_pane"), None,
+                (_("&Compare two texts..."), "", "compare"),
             ]),
             (_("&Tools"), [
                 (_("Check &spelling..."), "C-F7", "spell_check"),
@@ -1390,6 +1452,7 @@ class App:
                 (_("&Calculator..."), "M-=", "calc"),
                 (_("&Hex view"), "C-F3", "hex_view"),
                 (_("Hex view of &other file..."), "", "hex_open"), None,
+                (_("S&witch features on and off..."), "", "features"),
                 (_("&Key bindings..."), "", "keybindings"),
                 (_("Settings fil&e..."), "", "settings_file"),
             ]),
@@ -1424,6 +1487,7 @@ class App:
             "toggle_spell": c["spell_check"], "toggle_session": c["restore_session"],
             "toggle_autosave": c["autosave"], "macro_record": self.recording is not None,
             "toggle_ruler": c["ruler"], "toggle_autocorrect": c["autocorrect"],
+            "filter": self.doc.buf.filter is not None,
         }.get(cmd)
 
     def run_menu(self, mi, item=None):
@@ -1552,6 +1616,9 @@ class App:
             self.message(_("Unknown command: %s") % cmd, error=True)
             return
         self.last_cmd = cmd
+        if cmd in NEED_ALL_LINES and self.doc.buf.filter is not None:
+            self.message(_("Some lines are hidden. Show all lines first (Esc)"), error=True)
+            return
         return fn()
 
     # --- file
@@ -1719,7 +1786,7 @@ class App:
         d = self.doc
         if not d.has_sel():
             # without a selection copy the current line
-            text, col = d.line() + "\n", False
+            text, col = self._unit_text(d), False
         else:
             text, col = d.sel_text()
         self._set_clip(text, col)
@@ -1728,15 +1795,21 @@ class App:
     def cmd_cut(self):
         d = self.doc
         if not d.has_sel():
-            text = d.line() + "\n"
+            text = self._unit_text(d)
             self._set_clip(text, False)
-            d.delete_line()
+            d.delete_line(trash=False)
             return
         text, col = d.sel_text()
         self._set_clip(text, col)
         d._begin("edit")
-        d.delete_sel()
+        d.delete_sel(trash=False)
         d._end()
+
+    def _unit_text(self, d):
+        """The current line, or the whole section if it is a folded heading."""
+        text = "\n".join(d.lines[d.r:d.unit_end(d.r) + 1]) + "\n"
+        self.clip_lines = text
+        return text
 
     def _set_clip(self, text, col):
         self.clip = (text, col)
@@ -1781,15 +1854,23 @@ class App:
         if not text:
             self.message(_("Clipboard is empty"))
             return
-        if not col and text.endswith("\n") and text.count("\n") == 1 and not self.doc.has_sel():
-            # a whole line is pasted above the current one, as in classic editors
-            d = self.doc
-            d._begin("paste")
-            d.buf.insert(d.r, 0, text)
-            d.set_cursor(d.r + 1, d.c)
-            d._end()
+        if not col and text.endswith("\n") and not self.doc.has_sel() and \
+                (text.count("\n") == 1 or text == self.clip_lines):
+            self._paste_lines(text)
+            return
+        if col and self.doc.buf.filter is not None:
+            self.message(_("Some lines are hidden. Show all lines first (Esc)"), error=True)
             return
         self.doc.paste(text, col)
+
+    def _paste_lines(self, text):
+        """Whole lines are pasted above the current one, as in classic editors."""
+        d = self.doc
+        c = d.c
+        d._begin("paste")
+        d.buf.insert(d.r, 0, text)
+        d.set_cursor(d.r + text.count("\n"), c)
+        d._end()
 
     def cmd_select_all(self):
         self.doc.select_all()
@@ -2469,6 +2550,7 @@ class App:
         pos = d.cursor
         d.clear_sel()
         if tmp.lines != b.lines:
+            b.filter = b.folds = None
             d._begin("edit")
             b.replace(0, 0, len(b.lines) - 1, len(b.lines[-1]), tmp.text())
             d._end()
@@ -2641,6 +2723,7 @@ class App:
         self.cfg.update(new)
         for k in ("tab_width", "expand_tabs", "auto_indent", "right_margin", "auto_wrap"):
             setattr(self.settings, k, self.cfg[k])
+        self._apply_features()
         set_language(self.cfg["language"])
         self.autocorrect.ui_lang = self.cfg["language"]
         self.menus = self._build_menus()
@@ -2714,6 +2797,9 @@ class App:
         n = len(d.lines)
         checked = 0
         while r < n:
+            if d.buf.filter is not None and d.buf.filter.rows[r]:
+                r, c = r + 1, 0
+                continue
             errs = [e for e in sp.errors(d.lines[r]) if e[0] >= c]
             if not errs:
                 r, c = r + 1, 0
@@ -2969,6 +3055,8 @@ class App:
                     return
         found = calc.eval_tail(before)
         expr = found[0] if found else ""
+        if self.cfg["calc_buttons"] and calcpad_fits(self.ui):
+            return self._calc_window(expr)
         while True:
             expr = self.ui.prompt(_("Calculator"), _("&Expression (+ - * / ^ %, sqrt, sin, pi...):"),
                                   expr, history=self.state.get_history("calc"))
@@ -2982,6 +3070,176 @@ class App:
             except calc.CalcError:
                 self.ui.message(_("Calculator"), _("Cannot calculate: %s") % expr, error=True)
         self._offer_result(_("Calculator"), "%s = %s" % (expr.strip(), res), res)
+
+    def _calc_window(self, expr):
+        pad = CalcPad(self.ui, expr, self.state.get_history("calc"))
+        r = pad.run()
+        for e in pad.used:
+            self.state.add_history("calc", e)
+        if r is None:
+            return
+        action, res = r
+        if action == "copy":
+            self._set_clip(res, False)
+            self.message(_("Copied: %s") % res)
+            return
+        d = self.doc
+        d.clear_sel()
+        # "12*3" before the cursor was calculated as it is: "12*3 = 36"
+        d.insert_text((" = " if expr and pad.calc.expr == expr else "") + res, "paste")
+        d.buf.close_group()
+
+    # ================================================================ 0.6: filter, sections, deleted text
+    def cmd_filter(self):
+        """Show only the lines with a word; a second press shows all lines again."""
+        d = self.doc
+        if d.buf.filter is not None:
+            return self._filter_off()
+        fields = [f for f in self._search_fields() if f["name"] != "backward"]
+        fields.append({"type": "check", "name": "without", "label": _("Lines wi&thout it"), "value": False})
+        r = self.ui.form(_("Show only lines with"), fields)
+        if not r or not r["query"]:
+            return
+        without = r.pop("without")
+        self.search.update(r)
+        self.state.add_history("find", r["query"])
+        pat = self._pattern()
+        if pat is None:
+            return
+        n = d.set_filter(pat, without)
+        if not n:
+            self.message(_("Not found: %s") % r["query"], error=True)
+            return
+        self.draw_mode = False
+        self.message(_("Esc - show all lines"))
+
+    def _filter_off(self):
+        self.doc.show_all()
+        self.message(_("All lines are shown"))
+
+    def cmd_toggle_fold(self):
+        res = self.doc.toggle_fold()
+        if res is None:
+            self.message(_("No section here: no heading and no indented lines"))
+        elif res == "folded":
+            self.message(_("Section folded. The same key opens it"))
+
+    def cmd_fold_all(self):
+        d = self.doc
+        if d.buf.folds is not None:
+            d.unfold_all()
+            self.message(_("All sections are open"))
+            return
+        n = d.fold_all()
+        self.message(_("Sections folded: %d") % n if n else _("No sections in this text"))
+
+    def cmd_trash(self):
+        """Put a deleted line or block back without undoing later edits."""
+        items = self.trash.items
+        if not items:
+            self.message(_("Nothing was deleted yet"))
+            return
+        rows = []
+        for e in items:
+            where, start, n = Trash.label(e)
+            rows.append("%s  %s%s" % (where, clip(start, 60)[0], _("  [%d lines]") % n if n > 1 else ""))
+        i = self.ui.choose(_("Deleted text"), rows, hint=_("Enter - put back at the cursor"), filterable=True)
+        if i is None:
+            return
+        text, kind, _where = items[i]
+        d = self.doc
+        if kind == "column" and d.buf.filter is not None:
+            self.message(_("Some lines are hidden. Show all lines first (Esc)"), error=True)
+            return
+        d.clear_sel()
+        d.buf.close_group()
+        if kind == "lines":
+            r = d.r
+            self._paste_lines(text + "\n")
+            d.set_cursor(r, 0)
+        else:
+            d.paste(text, kind == "column")
+        d.buf.close_group()
+        self.message(_("Put back. Ctrl+Z removes it again"))
+
+    # ================================================================ comparing
+    def cmd_compare(self):
+        left = self.doc
+        others = [d for d in self.docs if d is not left]
+        right = None
+        if others:
+            sel = others.index(self.compared) if self.compared in others else 0
+            i = self.ui.choose(_("Compare \"%s\" with") % clip(left.buf.name, 40)[0],
+                               [d.buf.path or d.buf.name for d in others] + [_("Another file...")], sel)
+            if i is None:
+                return
+            if i < len(others):
+                right = others[i]
+        if right is None:
+            right = self._file_to_compare(left)
+        if right is not None:
+            self._compare(left, right)
+
+    def _file_to_compare(self, left):
+        path = self.ui.file_dialog(_("Compare with file"), os.path.dirname(left.buf.path or "") or None)
+        if not path:
+            return None
+        buf = Buffer(path)
+        try:
+            buf.load(path)
+        except (OSError, LookupError) as e:
+            self.ui.message(_("Error"), _("Cannot open file:\n%s\n%s") % (path, e), error=True)
+            return None
+        return Document(buf, self.settings)
+
+    def _compare(self, left, right):
+        self.compared = right
+        texts = (left.lines, right.lines)
+        if left.lines == right.lines:
+            self.ui.message(_("Compare"), _("The texts are the same."))
+            return
+        self.message(_("Comparing..."))
+        self.draw(show_cursor=False)
+        self.ui.refresh()
+        self.msg = None
+        names = [d.buf.path or d.buf.name for d in (left, right)]
+        res = CompareView(self.ui, names, texts, self.settings.tab_width).run()
+        self.scr.clear()
+        if res is None:
+            return
+        side, line = res
+        d = (left, right)[side]
+        if d in self.docs:
+            self.show_doc(d)
+        else:
+            d = self.open_path(d.buf.path, d.buf.encoding, log=False)
+        if d is not None:
+            d.goto_line(line + 1)
+
+    # ================================================================ switching features
+    def cmd_features(self):
+        fields = [{"type": "check", "name": key, "label": _(label), "value": self.cfg[key]}
+                  for key, label, _cmds in FEATURES]
+        fields.append({"type": "check", "name": "calc_buttons", "label": _("Calculator with &buttons"),
+                       "value": self.cfg["calc_buttons"]})
+        r = self.ui.form(_("Features"), fields, width=56, hint=_("Space - on/off   Enter - OK   Esc - cancel"))
+        if r is None:
+            return
+        self.cfg.update(r)
+        self._apply_features()
+        self.menus = self._build_menus()
+        self._save_cfg()
+
+    def _apply_features(self):
+        """A feature that is switched off leaves no hidden lines and keeps no text."""
+        self.settings.trash = self.trash if self.cfg["trash"] else None
+        if not self.cfg["trash"]:
+            self.trash.items.clear()
+        for d in self.docs:
+            if not self.cfg["filter"]:
+                d.show_all()
+            if not self.cfg["folding"]:
+                d.unfold_all()
 
     def cmd_complete_word(self):
         """Complete a word from words in open documents (like Ctrl+N in Vim, Alt+/ in Emacs)."""
@@ -3148,6 +3406,17 @@ class App:
 RING_SIZE = 20
 FIND_ALL_LIMIT = 5000
 
+# what can be switched off: (setting, name, its commands)
+FEATURES = [
+    ("filter", N_("&Show only lines with a word"), {"filter"}),
+    ("trash", N_("List of &deleted text"), {"trash"}),
+    ("folding", N_("&Folding of sections"), {"toggle_fold", "fold_all"}),
+    ("compare", N_("&Comparing two texts"), {"compare"}),
+]
+# these commands move lines past each other or join them, so nothing may be hidden in between
+NEED_ALL_LINES = {"line_up", "line_down", "sort", "sort_rev", "format_para", "format_para_justify",
+                  "format_all", "draw_box", "draw_box2", "draw_mode", "toggle_fold", "fold_all"}
+
 MENU_ALT = ["f", "e", "s", "b", "o", "v", "w", "t", "h"]
 
 BIND = {
@@ -3171,6 +3440,7 @@ BIND = {
     "Enter": "newline", "C-e": "delete_eol",
     "M-Ins": "paste_ring", "C-S-v": "paste_ring", "M-/": "complete_word", "C-Space": "complete_word",
     "M-=": "calc", "C-F9": "calc", "C-F8": "toggle_ws", "S-F3": "read_book", "M-Right": "complete_word", "C-F3": "hex_view",
+    "C-u": "filter", "S-F8": "trash", "M--": "toggle_fold", "M-_": "fold_all",
 }
 
 _KEY_NAMES = {"C-": "Ctrl+", "M-": "Alt+", "S-": "Shift+"}
@@ -3202,6 +3472,7 @@ def main(argv=None):
     ap.add_argument("-e", "--encoding", help=_("file encoding (utf-8, cp1251, koi8-r, cp866 ...)"))
     ap.add_argument("-r", "--read", action="store_true",
                     help=_("open the files in reading mode (FB2, EPUB, DOCX, ODT, TXT, HTML, Markdown)"))
+    ap.add_argument("-d", "--diff", action="store_true", help=_("compare two files side by side"))
     ap.add_argument("-V", "--version", action="version", version="ded " + __version__)
     args = ap.parse_args(argv)
     if args.encoding:
@@ -3209,6 +3480,8 @@ def main(argv=None):
             args.encoding = encodings.normalize(args.encoding)
         except LookupError:
             ap.error(_("unknown encoding: %s") % args.encoding)
+    if args.diff and len(args.files) != 2:
+        ap.error(_("--diff needs two files"))
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         sys.stderr.write(_("ded: a terminal is required\n"))
         sys.exit(1)
