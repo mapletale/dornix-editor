@@ -232,6 +232,7 @@ class Reader:
         self.mode = self.cfg.get("reader_pages", "auto")      # auto, 1, 2
         self.pos = tuple(position) if position else (TITLE_PAGE, 0)
         self.page = 0
+        self.two = False
         self.needle = None
         self._key = None
         self.entries = []
@@ -279,14 +280,19 @@ class Reader:
         return self._page_of[min(i, len(self.entries) - 1)]
 
     def position(self):
-        """(chapter, block) of the first line on the current page."""
+        """(chapter, block) that stands for the pages on the screen: the first block that
+        starts there. A block carried over from an earlier page would lead back to it."""
         if not self.entries:
             return self.pos
-        a, b = self.pages[min(self.page, len(self.pages) - 1)]
-        for e in self.entries[a:b]:
-            if e.style != "blank":
-                return (e.ci, max(e.bi, 0) if e.ci >= 0 else 0)
-        return self.pos
+        last = len(self.pages) - 1
+        a = self.pages[min(self.page, last)][0]
+        b = self.pages[min(self.page + (1 if self.two else 0), last)][1]
+        shown = [i for i in range(a, b) if self.entries[i].style != "blank"]
+        if not shown:
+            return self.pos
+        i = next((i for i in shown if i == 0 or self._keys[i - 1] != self._keys[i]), shown[0])
+        ci, bi = self._keys[i]
+        return (ci, max(bi, 0))
 
     # ---------------------------------------------------------- loop
     def run(self):
@@ -305,17 +311,11 @@ class Reader:
                 last = len(self.pages) - 1
                 if k in ("Esc", "q", "Q", "F10", "S-F3", "F3", "C-q", "M-x"):
                     return self.position()
-                if k in ("Right", "PgDn", " ", "Enter", "n", "C-Right"):
+                if k in ("Right", "PgDn", "Down", " ", "Enter", "n", "C-Right"):
                     if self.page + step <= last:
                         self.page += step
-                elif k in ("Left", "PgUp", "Backspace", "p", "b", "C-Left"):
+                elif k in ("Left", "PgUp", "Up", "Backspace", "p", "b", "C-Left"):
                     self.page = max(0, self.page - step)
-                elif k == "Down":
-                    self.page = min(last, self.page + 1) if not self.two else self.page
-                    if self.two and self.page + 2 <= last:
-                        self.page += 2
-                elif k == "Up":
-                    self.page = max(0, self.page - (2 if self.two else 1))
                 elif k in ("Home", "C-Home"):
                     self.page = 0
                 elif k in ("End", "C-End"):
@@ -412,29 +412,32 @@ class Reader:
             if not v:
                 return
             self.needle = v
-        needle = self.needle.casefold()
-        ci0, bi0 = self.position()
-        start = (ci0, bi0 + (0 if ask else 1)) if not ask else (ci0, bi0)
-        cur_page = self.page
-        chapters = self.book.chapters
-        order = []
-        for ci, ch in enumerate(chapters):
-            for bi, (_k, text) in enumerate(ch.blocks):
-                order.append((ci, bi, text))
+        # a new search looks at the pages on the screen too, "next" goes past them
+        start = self.page if ask else self.page + (2 if self.two else 1)
         first = None
-        for ci, bi, text in order:
-            if needle in text.casefold():
-                pg = self.page_for((ci, bi))
-                if first is None:
-                    first = pg
-                if (pg > cur_page) or (ask and pg >= cur_page and (ci, bi) >= start):
-                    self._show_page(pg)
-                    return
+        for pg in self._pages_with(self.needle.casefold()):
+            if pg >= start:
+                self._show_page(pg)
+                return
+            if first is None:
+                first = pg
         if first is not None:
             self._show_page(first)
             self.ui.app.message(_("Search wrapped to the start of the book"))
         else:
             self.ui.message(_("Find"), _("Not found: %s") % self.needle)
+
+    def _pages_with(self, needle):
+        """Pages where the text is found, in reading order."""
+        for ci, ch in enumerate(self.book.chapters):
+            for bi, (_k, text) in enumerate(ch.blocks):
+                if needle not in text.casefold():
+                    continue
+                key = (ci, bi)
+                lines = range(bisect.bisect_left(self._keys, key), bisect.bisect_right(self._keys, key))
+                pages = [self._page_of[i] for i in lines if needle in self.entries[i].text.casefold()]
+                # no single line has it: the match is broken between lines
+                yield from sorted(set(pages)) or [self.page_for(key)]
 
     def _show_page(self, pg):
         self.page = pg - pg % 2 if self.two else pg

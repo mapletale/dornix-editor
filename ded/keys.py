@@ -8,6 +8,7 @@ Names: 'a', 'Я' (printable characters), 'Enter', 'Tab', 'Backspace', 'Esc',
 import curses
 import re
 import sys
+from collections import deque
 
 from .textutil import to_latin
 
@@ -150,7 +151,7 @@ def _char_key(ch):
 class KeyReader:
     def __init__(self, win):
         self.win = win
-        self.pending = []
+        self.pending = deque()
 
     def _get(self, timeout):
         self.win.timeout(timeout)
@@ -169,7 +170,7 @@ class KeyReader:
         if self.pending:
             if self.playing:
                 self.playing -= 1
-            return self.pending.pop(0)
+            return self.pending.popleft()
         k = self._read(timeout)
         rec = getattr(self.app, "recording", None)
         if rec is not None and k is not None and k not in ("Mouse", "Resize"):
@@ -213,8 +214,8 @@ class KeyReader:
         name = _char_key(k)
         if len(name) == 1:
             ch = to_latin(name)
-            if ch.isalpha():
-                ch = ch.lower() if ch.islower() or not ch.isupper() else "S-" + ch.lower()
+            if ch.isupper():
+                ch = "S-" + ch.lower()
             return "M-" + ch
         return "M-" + name
 
@@ -228,7 +229,7 @@ class KeyReader:
                 self.pending.append(_int_key(k))
                 break
             chars.append(k)
-            if "\x40" <= k <= "\x7e" and not (intro == "O" and False):
+            if "\x40" <= k <= "\x7e":
                 break
             if len(chars) > 16:
                 break
@@ -276,5 +277,4 @@ class KeyReader:
             if tail == end:
                 del buf[-len(end):]
                 break
-        text = "".join(buf).replace("\r\n", "\n").replace("\r", "\n")
-        return text
+        return "".join(buf).replace("\r\n", "\n").replace("\r", "\n")

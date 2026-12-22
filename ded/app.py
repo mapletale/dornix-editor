@@ -3,13 +3,15 @@
 import argparse
 import bisect
 import curses
+import hashlib
+import itertools
+import json
 import locale
 import os
+import re
+import signal
 import sys
 import time
-
-import hashlib
-import json
 
 from . import __version__, books, boxdraw, calc, clipboard, config, encodings, export, syntax, sysinfo
 from .autocorrect import AutoCorrect, load_user_table, user_file as autocorrect_file
@@ -128,7 +130,7 @@ class App:
         self.drag = False
         self.last_click = (0, -1, -1)
         self.cursor_shape = None
-        self._want_vx = None
+        self._goal = None           # soft wrap: (document, cursor, column) kept by Up and Down
         self.bind = dict(BIND)
         self.bind.update({k: v for k, v in config.load_keys().items() if hasattr(self, "cmd_" + v)})
         self.speller = None
@@ -162,6 +164,26 @@ class App:
             except Exception:
                 pass
 
+    def _catch_hangup(self):
+        """The terminal window was closed or the system shuts down: keep unsaved text."""
+        def stop(num, _frame):
+            signal.signal(num, signal.SIG_IGN)
+            if self.cfg["autosave"]:
+                self._autosave_all()
+            else:
+                self._emergency_save()
+            for d in self.docs:
+                self._remember(d)
+            self.state.save()
+            if num != signal.SIGTERM:
+                os._exit(128 + num)     # no terminal any more, nothing to restore there
+            raise SystemExit(128 + num)
+
+        for name in ("SIGHUP", "SIGTERM"):
+            num = getattr(signal, name, None)
+            if num is not None and signal.getsignal(num) != signal.SIG_IGN:     # nohup ignores it
+                signal.signal(num, stop)
+
     def _emergency_save(self):
         saved = []
         for d in self.docs:
@@ -180,6 +202,7 @@ class App:
 
     def _main(self, scr):
         self.scr = scr
+        self._catch_hangup()
         curses.raw()
         curses.noecho()
         scr.keypad(True)
@@ -442,6 +465,11 @@ class App:
         if path is None and buf.path is None:
             return self.save_as(doc)
         target = path or buf.path
+        if target == buf.path and self._changed_on_disk(buf) and not self.ui.confirm(
+                _("File changed"), _("\"%s\" was changed by another program.\n"
+                                     "Save anyway and replace those changes?") % buf.name,
+                default=1, cancel=False):
+            return False
         try:
             buf.encode()
         except UnicodeEncodeError as e:
@@ -595,7 +623,7 @@ class App:
             if d.buf.modified:
                 idx = label.rfind("*")
                 self.ui.put(y, x + display_width(label[:idx]), "*",
-                            p["tab_mod"] if d is not self.doc else p["tab_active"] | 0)
+                            p["tab_mod"] if d is not self.doc else p["tab_active"])
             self.tab_x.append((x, x + n, d))
             x += n
             self.ui.put(y, x, "│", p["tabs"])
@@ -893,9 +921,7 @@ class App:
         if self.draw_mode:
             parts.append((_(" BOX: %s ") % _(DRAW_STYLES[self.draw_style][1]), p["status_acc"], 1))
         if d.has_sel():
-            text, _x = d.sel_text()
-            nl = text.count("\n") + 1
-            parts.append((_(" %s: %d ln %d ch ") % (_("Column") if d.colsel else _("Block"), nl, len(text)),
+            parts.append((_(" %s: %d ln %d ch ") % ((_("Column") if d.colsel else _("Block"),) + d.sel_size()),
                           p["status_hi"], 4))
         parts.append((_(" Ln %d/%d  Col %d ") % (d.r + 1, len(d.lines), d.vx() + 1), p["status_hi"], 0))
         if self.cfg["show_whitespace"] and d.c < len(d.lines[d.r]):
@@ -960,8 +986,6 @@ class App:
             if k is None:
                 self.on_idle()
                 continue
-            if self.recording is not None:
-                self._rec_mark = len(self.recording) - 1
             self._dispatch(k)
             # handle queued key presses without redrawing: fast under key repeat
             for _i in range(200):
@@ -973,6 +997,8 @@ class App:
                 self._dispatch(k)
 
     def _dispatch(self, k):
+        if self.recording is not None:
+            self._rec_mark = len(self.recording) - 1    # where the keys of this command start
         self.prev_cmd, self.last_cmd = self.last_cmd, None
         if self.msg and time.monotonic() - self.msg_time > 0.3:
             self.msg = None
@@ -1047,10 +1073,12 @@ class App:
         d = self.doc
         pane = self.pane
         tw = self.settings.tab_width
-        if self._want_vx is None:
+        if self._goal is None or self._goal[:2] != (d, d.cursor):
             starts = self._wp(pane, d.r)
             k = self._seg_of(starts, d.c)
-            self._want_vx = d.cur_x() - col_to_x(d.line(), starts[k], tw)
+            want = d.cur_x() - col_to_x(d.line(), starts[k], tw)
+        else:
+            want = self._goal[2]
         step = 1 if n > 0 else -1
         for _i in range(abs(n)):
             starts = self._wp(pane, d.r)
@@ -1076,32 +1104,29 @@ class App:
             st = self._wp(pane, r)
             s0 = st[k2]
             e0 = st[k2 + 1] if k2 + 1 < len(st) else len(line)
-            c = x_to_col(line, col_to_x(line, s0, tw) + self._want_vx, tw)
+            c = x_to_col(line, col_to_x(line, s0, tw) + want, tw)
             if k2 + 1 < len(st):
                 c = min(c, e0 - 1 if e0 > s0 else e0)
             d.r, d.c = r, max(s0, min(c, e0))
-        keep = self._want_vx
         d.want_x = d.cur_x()
-        self._want_vx = keep
+        self._goal = (d, d.cursor, want)
 
     def _move(self, base, mods):
         d = self.doc
         if base not in ("Up", "Down", "PgUp", "PgDn"):
-            self._want_vx = None
+            self._goal = None
         ctrl = "C" in mods
         shift = "S" in mods
         alt = "M" in mods
         name = ("C-" if ctrl else "") + base
         if shift:
             d.start_sel(column=alt)
-        elif d.has_sel() and base in ("Left", "Right") and not ctrl:
+        elif d.has_sel() and not d.colsel and base in ("Left", "Right") and not ctrl:
             # without Shift an arrow collapses the selection to its own side
             a, b = d.sel_range()
-            if not d.colsel:
-                d.clear_sel()
-                d.set_cursor(*(a if base == "Left" else b))
-                return
             d.clear_sel()
+            d.set_cursor(*(a if base == "Left" else b))
+            return
         else:
             d.clear_sel()
         page = max(1, self.pane.h - 1)
@@ -1149,8 +1174,6 @@ class App:
             d.move_para(-1)
         elif name == "C-Down":
             d.move_para(1)
-        if shift and d.anchor == d.cursor and not d.colsel:
-            d.anchor = d.cursor
 
     def _handle_draw(self, k):
         d = self.doc
@@ -1509,6 +1532,8 @@ class App:
                         sel = i
                 elif bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
                     return
+            elif isinstance(k, tuple):
+                continue        # text pasted into the terminal while a menu is open
             elif k.startswith("M-") and len(k) == 3 and self._menu_for_alt(k[2]) is not None:
                 mi = self._menu_for_alt(k[2])
                 sel = 0
@@ -1542,12 +1567,9 @@ class App:
             self.open_path(path)
 
     def cmd_recent(self):
-        items = []
         home = os.path.expanduser("~")
-        paths = [p for p in self.state.recent]
-        for pth in paths:
-            show = "~" + pth[len(home):] if pth.startswith(home + os.sep) else pth
-            items.append(show)
+        paths = list(self.state.recent)
+        items = ["~" + p[len(home):] if p.startswith(home + os.sep) else p for p in paths]
         if not items:
             self.message(_("No recent files"))
             return
@@ -1571,8 +1593,7 @@ class App:
         self.message(_("Files saved: %d") % n)
 
     def _choose_encoding(self, title, current):
-        items = [name for _, name in encodings.ENCODINGS]
-        codes = [c for c, _x in encodings.ENCODINGS]
+        codes, items = map(list, zip(*encodings.ENCODINGS))
         sel = codes.index(current) if current in codes else 0
         i = self.ui.choose(title, items, sel)
         return None if i is None else codes[i]
@@ -1580,7 +1601,9 @@ class App:
     def cmd_set_encoding(self):
         c = self._choose_encoding(_("Save with encoding"), self.doc.buf.encoding)
         if c:
-            self.doc.buf.encoding = c
+            if c != self.doc.buf.encoding:
+                self.doc.buf.encoding = c
+                self.doc.buf.saved_id = -1      # not saved in this encoding yet
             self.message(_("Encoding for saving: %s (press F2)") % encodings.display_name(c))
 
     def cmd_reload_encoding(self):
@@ -1960,28 +1983,40 @@ class App:
                 break
             if ans == "a":
                 d.buf.close_group()
-                count += self._replace_rest(pat, repl, regex)
+                count += self._replace_rest(pat, repl, regex, start, wrapped)
                 break
             if ans == "y":
-                d.replace_current(pat, repl, regex)
+                d._begin("edit")
+                start = self._replace_one(pat, repl, regex, start)
+                d._end()
                 count += 1
         d.clear_sel()
         self.message(_("Replaced: %d") % count)
 
-    def _replace_rest(self, pat, repl, regex):
+    def _replace_one(self, pat, repl, regex, start):
+        """Replace the selected match. Return where the search started, which moves
+        when text before it on the same line gets longer or shorter."""
+        d = self.doc
+        r, c = d.sel_range()[0]
+        grown = d.replace_match(pat, repl, regex)
+        if start[0] == r and c < start[1]:
+            return r, start[1] + grown
+        return start
+
+    def _replace_rest(self, pat, repl, regex, start, wrapped):
+        """Replace the selected match and all that follow, around the end of the text
+        up to the place where the search started. All of it is one undo step."""
         d = self.doc
         n = 0
         d._begin("edit")
-        while d.selection_matches(pat):
-            m = d.selection_matches(pat)
-            new = m.expand(repl) if regex else repl
-            (r1, c1), (r2, c2) = d.sel_range()
-            d.buf.replace(r1, c1, r2, c2, new)
-            d.clear_sel()
-            d.set_cursor(r1, c1 + len(new))
+        while True:
+            start = self._replace_one(pat, repl, regex, start)
             n += 1
-            res = d.find(pat, False, wrap=False)
-            if not res:
+            res = d.find(pat, False)
+            if not res or (res == "wrapped" and wrapped):
+                break
+            wrapped = wrapped or res == "wrapped"
+            if wrapped and d.sel_range()[0] >= start:
                 break
         d._end()
         return n
@@ -2282,7 +2317,9 @@ class App:
     def _autosave_all(self):
         d = self._autosave_dir()
         for doc in self.docs:
-            if not doc.buf.modified or getattr(doc, "_autosaved", None) == doc.buf.state_id:
+            # the edit counter too: typing on continues the same undo group
+            version = (doc.buf.state_id, doc.buf.edits)
+            if not doc.buf.modified or getattr(doc, "_autosaved", None) == version:
                 continue
             try:
                 os.makedirs(d, exist_ok=True)
@@ -2294,7 +2331,7 @@ class App:
                 with open(base + ".json", "w", encoding="utf-8") as f:
                     json.dump({"path": doc.buf.path and os.path.abspath(doc.buf.path),
                                "time": time.time(), "encoding": doc.buf.encoding}, f, ensure_ascii=False)
-                doc._autosaved = doc.buf.state_id
+                doc._autosaved = version
             except OSError:
                 pass
 
@@ -2370,16 +2407,28 @@ class App:
     # --- session
     def _restore_session(self):
         sess = self.state.session or {}
-        files = [f for f in sess.get("files", []) if isinstance(f, str) and os.path.isfile(f)]
+        saved = sess.get("files")
+        saved = saved if isinstance(saved, list) else []
+        files = [f for f in saved if isinstance(f, str) and os.path.isfile(f)]
         for f in files:
             self.open_path(f, quiet=True, log=False)
         if files:
             act = sess.get("active", 0)
-            if isinstance(act, int) and 0 <= act < len(self.docs):
-                self.show_doc(self.docs[act])
+            active = saved[act] if isinstance(act, int) and 0 <= act < len(saved) else None
+            for d in self.docs:
+                if d.buf.path == active:
+                    self.show_doc(d)
+                    break
             self.message(_("Session restored: %d file(s)") % len(files))
 
     # --- file changed outside
+    @staticmethod
+    def _changed_on_disk(buf):
+        try:
+            return buf.mtime is not None and os.stat(buf.path).st_mtime != buf.mtime
+        except OSError:
+            return False
+
     def _check_external(self):
         panes = self.panes if self.split else [self.pane]
         for pane in panes:
@@ -2406,8 +2455,8 @@ class App:
                                        ((_("&Reload"), True), (_("&Keep mine"), False)), default=1,
                                        cancel=False):
                     continue
-            self.reload_doc(d)
-            self.message(_("Reloaded \"%s\": changed on disk") % b.name)
+            if self.reload_doc(d):
+                self.message(_("Reloaded \"%s\": changed on disk") % b.name)
 
     def reload_doc(self, d):
         """Reload the file from disk without losing the undo history."""
@@ -2524,14 +2573,10 @@ class App:
         pat = self._pattern()
         if pat is None:
             return
-        res = []
-        for d in self.docs:
-            for ln, line in enumerate(d.lines):
-                for m in pat.finditer(line):
-                    if m.end() > m.start():
-                        res.append((d, ln, m.start(), m.end()))
-                        if len(res) >= 5000:
-                            break
+        found = ((d, ln, m.start(), m.end())
+                 for d in self.docs for ln, line in enumerate(d.lines)
+                 for m in pat.finditer(line) if m.end() > m.start())
+        res = list(itertools.islice(found, FIND_ALL_LIMIT))
         if not res:
             self.message(_("Not found: %s") % r["query"], error=True)
             return
@@ -2563,7 +2608,7 @@ class App:
             cmds = sorted(n[4:] for n in dir(self) if n.startswith("cmd_"))
             data = {"_help": "Key: command. Keys look like C-s (Ctrl+S), M-x (Alt+X), S-F7 (Shift+F7), "
                              "C-M-Up. Save this file (F2) to apply. Available commands: " + ", ".join(cmds)}
-            data.update({k: v for k, v in sorted(self.bind.items())})
+            data.update(sorted(self.bind.items()))
             try:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w", encoding="utf-8") as f:
@@ -2799,7 +2844,6 @@ class App:
             return
         self.message(_("Sent to printer"))
 
-
     # ================================================================ 0.4: forgotten conveniences
     def _autocorrect_on(self, d):
         return (self.cfg["autocorrect"] and d.lang is None and not self.draw_mode
@@ -2983,7 +3027,6 @@ class App:
     def _completions(self, d, prefix):
         """Words with this prefix: nearest to the cursor first, same case first.
         A word in another case is adapted to what was typed (Bea -> Beautiful)."""
-        import re
         rx = re.compile(r"(?<!\w)" + re.escape(prefix) + r"\w+", re.IGNORECASE)
         found = []
 
@@ -3006,6 +3049,7 @@ class App:
                     if other is not d and scan(other.lines):
                         break
         same = [w for w in found if w.startswith(prefix)]
+
         def adapt(w):
             rest = w[len(prefix):]
             if prefix.isupper() and len(prefix) > 1:
@@ -3014,12 +3058,7 @@ class App:
                 return prefix + rest.lower()
             return prefix + rest
         other = [adapt(w) for w in found if not w.startswith(prefix)]
-        out, seen = [], set()
-        for w in same + other:
-            if w not in seen:
-                seen.add(w)
-                out.append(w)
-        return out[:200]
+        return list(dict.fromkeys(same + other))[:200]
 
     # ================================================================ reading mode
     def read_book_file(self, path, codec=None, data=None, name=None):
@@ -3076,7 +3115,7 @@ class App:
         try:
             data = b.encode()
         except UnicodeEncodeError:
-            data = b.encode("utf-8")  # noqa
+            data = b.encode("utf-8")
         HexView(self.ui, b.name, Source(data=data)).run()
 
     def cmd_hex_open(self):
@@ -3107,6 +3146,7 @@ class App:
 
 
 RING_SIZE = 20
+FIND_ALL_LIMIT = 5000
 
 MENU_ALT = ["f", "e", "s", "b", "o", "v", "w", "t", "h"]
 

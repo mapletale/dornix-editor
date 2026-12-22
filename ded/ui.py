@@ -5,8 +5,9 @@ import os
 import stat
 import time
 
+from . import clipboard
 from .i18n import _
-from .textutil import display_width, char_width, to_latin, to_cyrillic
+from .textutil import display_width, char_width, to_latin, to_cyrillic, word_left, word_right
 
 
 def clip(s, w):
@@ -458,7 +459,7 @@ class UI:
                         cur = (yy, x + 4)
                     yy += 1
             hint = _("Enter - OK   Esc - cancel   Tab - next field")
-            self.put(y + h - 2, x + 3, hint, self.pal["menu_dis"] if False else self.pal["dialog_hot"], w - 6)
+            self.put(y + h - 2, x + 3, hint, self.pal["dialog_hot"], w - 6)
             self.refresh(cur)
             k = self.read_key()
             f = fields[focus]
@@ -486,12 +487,9 @@ class UI:
                 if hit:
                     continue
             if f["type"] == "edit":
-                if k in ("Up", "Down"):
-                    continue
                 f["_w"].handle(k)
-            else:
-                if k == " ":
-                    f["value"] = not f["value"]
+            elif k == " ":
+                f["value"] = not f["value"]
 
     def prompt(self, title, label, value="", history=None, width=60):
         r = self.form(title, [{"type": "edit", "name": "v", "label": label, "value": value,
@@ -527,7 +525,7 @@ class UI:
                 top -= 1
             elif k == "Down":
                 top += 1
-            elif k in ("PgUp",):
+            elif k == "PgUp":
                 top -= rows - 1
             elif k in ("PgDn", " "):
                 top += rows - 1
@@ -554,12 +552,13 @@ class UI:
         top = 0
         entries = None
         filter_text = None
+        picked = False      # the user moved to a line of the list: Enter takes it, not the typed text
         while True:
             if entries is None:
                 entries = _list_dir(cwd)
                 sel, top = 0, 0
             q = edit.text if "/" not in edit.text and os.sep not in edit.text else ""
-            vis = [e for e in entries if not q or e[0] == ".." or q.lower() in e[0].lower()] if q != filter_text or True else entries
+            vis = [e for e in entries if not q or e[0] == ".." or q.lower() in e[0].lower()]
             if q and len(vis) > 1:
                 # first match by the start of the name
                 for i, e in enumerate(vis):
@@ -612,16 +611,14 @@ class UI:
                 return None
             if k == "Enter":
                 typed = os.path.expanduser(edit.text.strip())
-                if typed and (not vis or not q or vis[sel][0].lower() != typed.lower()):
+                if typed and not (picked and vis) and (not vis or not q or vis[sel][0].lower() != typed.lower()):
                     path = typed if os.path.isabs(typed) else os.path.join(cwd, typed)
                     if os.path.isdir(path):
                         cwd = os.path.abspath(path)
                         edit.set("")
                         entries = None
                         continue
-                    if must_exist and not os.path.exists(path):
-                        # maybe it is a new file; let the editor decide
-                        return os.path.abspath(path)
+                    # may be a new file: the editor decides
                     return os.path.abspath(path)
                 if not vis:
                     continue
@@ -631,16 +628,15 @@ class UI:
                     old = os.path.basename(cwd)
                     cwd = path
                     edit.set("")
+                    picked = False
                     entries = None
                     if ename == "..":
-                        entries = _list_dir(cwd)
-                        for i, e in enumerate(entries):
-                            if e[0] == old:
-                                sel = i
+                        entries, sel = _parent_list(cwd, old)
                         filter_text = ""
-                        continue
                     continue
                 return path
+            if k in ("Up", "Down", "PgUp", "PgDn", "C-Home", "C-End"):
+                picked = True
             if k == "Up":
                 sel = max(0, sel - 1)
             elif k == "Down":
@@ -656,10 +652,7 @@ class UI:
             elif k == "Backspace" and not edit.text:
                 old = os.path.basename(cwd)
                 cwd = os.path.dirname(cwd) or cwd
-                entries = _list_dir(cwd)
-                for i, e in enumerate(entries):
-                    if e[0] == old:
-                        sel = i
+                entries, sel = _parent_list(cwd, old)
                 filter_text = ""
             elif k == "~" and not edit.text:
                 cwd = os.path.expanduser("~")
@@ -684,9 +677,13 @@ class UI:
                             self.scr.timeout(0)
                             self.app.keys.pending.append("Enter")
                         sel = j
+                        picked = True
                         self._last_click = now
             else:
+                before = edit.text
                 edit.handle(k)
+                if edit.text != before:
+                    picked = False
 
 
 class LineEdit:
@@ -722,10 +719,8 @@ class LineEdit:
         elif k in ("End", "C-e"):
             self.pos = len(t)
         elif k == "C-Left":
-            from .textutil import word_left
             self.pos = word_left(t, p)
         elif k == "C-Right":
-            from .textutil import word_right
             self.pos = word_right(t, p)
         elif k == "Backspace":
             if self.fresh:
@@ -742,11 +737,11 @@ class LineEdit:
             self.text, self.pos = "", 0
         elif k == "C-k":
             self.text = t[:p]
-        elif k == "C-p" or k == "M-Up" or k == "S-Up" or k == "C-Up":
+        elif k in ("C-p", "M-Up", "S-Up", "C-Up"):
             if self.history and self.hidx + 1 < len(self.history):
                 self.hidx += 1
                 self.set(self.history[self.hidx])
-        elif k == "C-n" or k == "M-Down" or k == "S-Down" or k == "C-Down":
+        elif k in ("C-n", "M-Down", "S-Down", "C-Down"):
             if self.hidx > 0:
                 self.hidx -= 1
                 self.set(self.history[self.hidx])
@@ -754,7 +749,6 @@ class LineEdit:
                 self.hidx = -1
                 self.set("")
         elif k == "C-v":
-            from . import clipboard
             txt = clipboard.paste()
             if txt:
                 return self.handle(("Paste", txt))
@@ -820,6 +814,12 @@ def _human(n):
             return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
         n /= 1024.0
     return "%.1f T" % n
+
+
+def _parent_list(path, name):
+    """Files of a folder and the line where the folder we came from is."""
+    entries = _list_dir(path)
+    return entries, next((i for i, e in enumerate(entries) if e[0] == name), 0)
 
 
 def _list_dir(path):

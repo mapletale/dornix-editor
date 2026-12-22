@@ -87,7 +87,8 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   pasting from the terminal without a "staircase" of indents (bracketed paste).
 - **Reliability**: saving goes through a temporary file (no data loss on a crash), file
   permissions are kept, optional backup copy `file~`; on a crash unsaved text is written to
-  `file.ded-recover`. Recent files and the cursor position in each are remembered.
+  `file.ded-recover`. If the terminal window is closed, unsaved text is offered back on the next start.
+  Writable files in protected folders can be saved too. Recent files and the cursor position in each are remembered.
 - **Spell checking** (English, Russian, French): mistakes are underlined as you type,
   Ctrl+F7 walks through them with suggestions, "Ignore all" and a personal dictionary.
   Hunspell dictionaries are bundled; LibreOffice/hunspell dictionaries installed on the system are used if present.
@@ -102,7 +103,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Session and autosave**: started without arguments, ded reopens the files of the last session;
   unsaved text is copied to a backup every 20 seconds and offered back after a crash.
 - **External changes**: if another program changes the file, it is reloaded
-  (or ded asks, if you have unsaved edits).
+  (or ded asks, if you have unsaved edits). Saving never silently overwrites such changes.
 - **Custom key bindings**: Tools → Key bindings opens `keys.json`; after saving it
   (F2) the new keys work immediately.
 - **About**: version and system information (OS, kernel, CPU, memory, terminal, locale).

@@ -40,7 +40,7 @@ TYPOS = {
 ABBREV = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "st", "fig", "cf",
           "т.е", "т.д", "т.п", "т.к", "т.н", "г", "гг", "др", "см", "стр", "им", "ул",
           "д", "тыс", "млн", "млрд", "руб", "коп", "и.о", "пр", "проф", "акад",
-          "m", "mme", "mlle", "p", "env", "cf"}
+          "m", "mme", "mlle", "p", "env"}
 
 TRIGGERS = " .,;:!?)]}»"
 _OPEN_CTX = " \t([{«„“‘-—–/"
@@ -55,17 +55,14 @@ def load_user_table(path=None):
     """Lines "typo=correction" (or tab separated) from autocorrect.txt."""
     table = {}
     try:
-        with open(path or user_file(), encoding="utf-8") as f:
+        with open(path or user_file(), encoding="utf-8-sig", errors="replace") as f:
             for line in f:
                 line = line.rstrip("\n")
                 if not line.strip() or line.lstrip().startswith("#"):
                     continue
-                sep = "\t" if "\t" in line else "="
-                if sep not in line:
-                    continue
-                a, b = line.split(sep, 1)
+                a, sep, b = line.partition("\t" if "\t" in line else "=")
                 a = a.strip()
-                if a:
+                if sep and a:
                     table[a.lower()] = b.strip()
     except OSError:
         pass

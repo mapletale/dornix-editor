@@ -64,7 +64,7 @@ LANGS = {
     "ini": [
         ("com", r"^\s*[#;].*"),
         ("tag", r"^\s*\[[^\]]*\]"),
-        ("key", r"^\s*[\w.\-\"' ]+?(?=\s*[=:])"),
+        ("key", r"^\s*(?=\S)[\w.\-\"' ]+?(?=\s*[=:])"),
         ("str", _DQ), ("str", _SQ),
         ("kw", _words("true false yes no on off null")),
         ("num", _NUM),
@@ -72,7 +72,7 @@ LANGS = {
     "yaml": [
         ("com", r"(?:^|(?<=\s))#.*"),
         ("tag", r"^---.*|^\.\.\..*"),
-        ("key", r"^\s*-?\s*[\w.\-\"' ]+?(?=:(?:\s|$))"),
+        ("key", r"^\s*(?=\S)(?:-\s*(?=\S))?[\w.\-\"' ]+?(?=:(?:\s|$))"),
         ("str", _DQ), ("str", _SQ),
         ("kw", _words("true false yes no on off null")),
         ("op", r"[&*][\w-]+"),
