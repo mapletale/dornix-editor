@@ -15,7 +15,7 @@ HELP_EN = """\
 
 ## Menu
   F10 or Alt+letter: Alt+F File, Alt+E Edit, Alt+S Search, Alt+B Block,
-  Alt+O Format, Alt+V View, Alt+W Window, Alt+H Help.
+  Alt+O Format, Alt+V View, Alt+W Window, Alt+T Tools, Alt+H Help.
   The highlighted letter works too, in any keyboard layout.
 
 ## Moving
@@ -43,7 +43,7 @@ HELP_EN = """\
   Ctrl+E                   - delete to end of line
   Ins                      - insert / overwrite
   Ctrl+T                   - symbol table (box drawing, quotes, etc.)
-  Alt+U / Alt+L / Alt+T    - UPPER / lower / Title Case
+  Alt+U / Alt+L            - UPPER / lower case (Block menu: Title Case and others)
   Ctrl+B                   - box around the selected rectangle
 
 ## Frame drawing (F4)
@@ -151,7 +151,7 @@ HELP_RU = """\
 
 ## Меню
   F10 или Alt+буква: Alt+Ф Файл, Alt+П Правка, Alt+О Поиск, Alt+Б Блок,
-  Alt+Р Формат, Alt+В Вид, Alt+К Окна, Alt+С Справка.
+  Alt+Р Формат, Alt+В Вид, Alt+К Окна, Alt+Е Сервис, Alt+С Справка.
   Работает в любой раскладке; английские Alt+F, Alt+E ... тоже работают.
 
 ## Перемещение
@@ -179,7 +179,7 @@ HELP_RU = """\
   Ctrl+E                   - удалить до конца строки
   Ins                      - вставка / замена
   Ctrl+T                   - таблица символов (псевдографика, кавычки, № ...)
-  Alt+U / Alt+L / Alt+T    - ВЕРХНИЙ / нижний / Каждое Слово
+  Alt+U / Alt+L            - ВЕРХНИЙ / нижний регистр (другие виды в меню «Блок»)
   Ctrl+B                   - рамка вокруг выделенного прямоугольника
 
 ## Рисование рамок (F4)
@@ -291,7 +291,7 @@ HELP_FR = """\
 ## Menu
   F10 ou Alt+lettre (la lettre en surbrillance), dans toute disposition de clavier.
   Les lettres anglaises fonctionnent aussi : Alt+F, Alt+E, Alt+S, Alt+B,
-  Alt+O, Alt+V, Alt+W, Alt+H.
+  Alt+O, Alt+V, Alt+W, Alt+T, Alt+H.
 
 ## Déplacement
   Flèches, Début/Fin, PgPréc/PgSuiv - comme d'habitude
@@ -318,7 +318,7 @@ HELP_FR = """\
   Ctrl+E                   - supprimer jusqu'à la fin de la ligne
   Ins                      - insertion / remplacement
   Ctrl+T                   - table des symboles
-  Alt+U / Alt+L / Alt+T    - MAJUSCULES / minuscules / Initiales
+  Alt+U / Alt+L            - MAJUSCULES / minuscules (Initiales : menu Bloc)
   Ctrl+B                   - cadre autour du rectangle sélectionné
 
 ## Dessin de cadres (F4)

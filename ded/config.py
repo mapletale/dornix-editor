@@ -78,6 +78,18 @@ def load_keys():
             and not k.startswith("_")}
 
 
+def problem(name):
+    """What is wrong with a settings file that was edited by hand, or None."""
+    try:
+        with open(os.path.join(config_dir(), name), encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except OSError:
+        return None                 # no file: nothing is wrong
+    except ValueError as e:
+        return str(e)
+    return None if isinstance(data, dict) else "{ }"
+
+
 def _load(name):
     try:
         # utf-8-sig: Windows Notepad may add a BOM
@@ -118,6 +130,11 @@ def load_config():
 
 
 def save_config(cfg):
+    if problem("config.json"):      # do not throw away what the user wrote by hand
+        try:
+            os.replace(config_path(), config_path() + ".bad")
+        except OSError:
+            pass
     _save("config.json", cfg)
 
 
@@ -185,14 +202,17 @@ class State:
         if not value:
             return
         for hist in (self.history, self._added):
-            h = hist.setdefault(key, [])
+            if not isinstance(hist.get(key), list):
+                hist[key] = []
+            h = hist[key]
             if value in h:
                 h.remove(value)
             h.insert(0, value)
             del h[self.MAX_HISTORY:]
 
     def get_history(self, key):
-        return self.history.get(key, [])
+        h = self.history.get(key)
+        return [v for v in h if isinstance(v, str)] if isinstance(h, list) else []
 
     def save(self):
         """Write the state, keeping what other ded windows saved in the meantime."""

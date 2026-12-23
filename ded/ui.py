@@ -15,10 +15,10 @@ def clip(s, w):
     out = []
     cur = 0
     for ch in s:
-        cw = char_width(ch) if ch >= " " else 1
+        cw = char_width(ch) if ch >= " " and ch != "\x7f" else 1
         if cur + cw > w:
             break
-        out.append(ch if " " <= ch < "\ud800" or ch > "\udfff" else "?")
+        out.append(ch if " " <= ch < "\x7f" or "\x9f" < ch < "\ud800" or ch > "\udfff" else "?")
         cur += cw
     return "".join(out), cur
 
@@ -294,6 +294,10 @@ class UI:
                     word = parse_hot(b[0])[0].split(",")[0].split()[0].lower()
                     if kl == _ALIASES.get(word):
                         return b[1]
+                for b in buttons:       # the key of the letter in the other keyboard layout
+                    t, hi = parse_hot(b[0])
+                    if hi >= 0 and hot_match(k, t[hi]):
+                        return b[1]
 
     def choose(self, title, items, selected=0, width=None, hint=None, filterable=False, delete=False,
                full=None):
@@ -323,7 +327,7 @@ class UI:
             self.background()
             y, x, h, w = self.centered_box(h, w)
             self.frame(y, x, h, w, title)
-            rows = h - 2 - extra
+            rows = max(1, h - 2 - extra)
             idx = vis.index(sel) if sel in vis else 0
             if idx < top:
                 top = idx
@@ -512,7 +516,7 @@ class UI:
             self.background()
             y, x, h, w = self.centered_box(h, w)
             self.frame(y, x, h, w, title)
-            rows = h - 2
+            rows = max(1, h - 2)
             top = max(0, min(top, len(lines) - rows))
             for i in range(rows):
                 if top + i < len(lines):
@@ -584,7 +588,7 @@ class UI:
             self.put(y + 2, x + 2, _("Name:"), self.pal["dialog"])
             cur = edit.draw(self, y + 2, x + 7, w - 9, self.pal["input_focus"], True)
             self.hline(y + 3, x, w)
-            rows = h - 6
+            rows = max(1, h - 6)
             if sel < top:
                 top = sel
             if sel >= top + rows:
@@ -617,15 +621,20 @@ class UI:
                 return None
             if k == "Enter":
                 typed = os.path.expanduser(edit.text.strip())
-                if typed and not (picked and vis) and (not vis or not q or vis[sel][0].lower() != typed.lower()):
+                if typed and not (picked and vis) and (
+                        not vis or not q or not _same_name(vis[sel][0], typed, must_exist)):
                     path = typed if os.path.isabs(typed) else os.path.join(cwd, typed)
                     if os.path.isdir(path):
                         cwd = os.path.abspath(path)
                         edit.set("")
                         entries = None
                         continue
-                    # may be a new file: the editor decides
-                    return os.path.abspath(path)
+                    first = vis[sel][0].lower() if vis else ""
+                    if not (must_exist and q and "." not in typed and first.startswith(typed.lower())
+                            and not os.path.exists(path)):
+                        # may be a new file: the editor decides
+                        return os.path.abspath(path)
+                    # the start of a name was typed: take the file it led to
                 if not vis:
                     continue
                 ename, isdir = vis[sel][0], vis[sel][1]
@@ -820,6 +829,11 @@ def _human(n):
             return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
         n /= 1024.0
     return "%.1f T" % n
+
+
+def _same_name(name, typed, any_case):
+    """Saving to "notes" must not replace "Notes"."""
+    return name == typed or any_case and name.lower() == typed.lower()
 
 
 def _parent_list(path, name):

@@ -50,6 +50,8 @@ class Calculator:
         else:
             if self.done and key in OPERATORS:
                 self._continue()
+                if key == "^" and self.expr.startswith("-"):
+                    self.expr = "(%s)" % self.expr      # the answer is squared with its sign
             elif self.done:
                 self.expr, self.done = "", False
             if key in ".,":

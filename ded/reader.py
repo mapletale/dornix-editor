@@ -9,7 +9,7 @@ import bisect
 import time
 
 from .i18n import _
-from .textutil import display_width, char_width
+from .textutil import display_width, char_width, latin_key
 
 INDENT = "  "           # first line of a paragraph
 QUOTE = 4               # indent of quotes and epigraphs
@@ -306,7 +306,7 @@ class Reader:
                 self.pos = self.position()
                 self.draw()
                 ui.refresh()
-                k = ui.read_key()
+                k = latin_key(ui.read_key())
                 step = 2 if self.two else 1
                 last = len(self.pages) - 1
                 if k in ("Esc", "q", "Q", "F10", "S-F3", "F3", "C-q", "M-x"):
@@ -402,7 +402,7 @@ class Reader:
                 p = int(float(v[:-1]) * (n - 1) / 100)
             else:
                 p = int(v) - 1
-        except ValueError:
+        except (ValueError, OverflowError):
             return
         self.page = max(0, min(n - 1, p))
 

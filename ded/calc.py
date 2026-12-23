@@ -23,6 +23,15 @@ MAX_EXPR = 500          # longest expression, characters
 MAX_BITS = 13000        # largest whole number, about 3900 digits
 
 
+def _round(x, n=0):
+    if abs(n) > 400:        # round(5, -10**9) would build a number with a billion digits
+        raise ValueError("too many digits")
+    return round(x, n) if n else round(x)
+
+
+_FUNCS["round"] = _round
+
+
 class CalcError(ValueError):
     pass
 
@@ -33,12 +42,32 @@ def normalize(expr):
     s = (s.replace("×", "*").replace("·", "*").replace("÷", "/").replace("−", "-")
           .replace("–", "-").replace("^", "**").replace("\u00a0", " ").replace("\u202f", " "))
     s = re.sub(r"(?<=\d) (?=\d{3}\b)", "", s)          # 1 000 000
+    s = re.sub(r"(?<![\w.,])0+(?=\d)", "", s)           # 007
     comma = False
     if "." not in s and re.search(r"\d,\d", s) and not re.search(r"[a-z]\(", s):
         s = re.sub(r"(?<=\d),(?=\d)", ".", s)
         comma = True
     s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", s)  # 15% -> 0.15
-    return s, comma
+    return _percent_of_brackets(s), comma
+
+
+def _percent_of_brackets(s):
+    """(5+5)% -> ((5+5)/100), sqrt(4)% -> (sqrt(4)/100)"""
+    while True:
+        m = re.search(r"\)\s*%", s)
+        if not m:
+            return s
+        depth, i = 0, m.start()
+        while i >= 0:
+            depth += {")": 1, "(": -1}.get(s[i], 0)
+            if not depth:
+                break
+            i -= 1
+        else:
+            return s                    # no opening bracket: an error for the parser
+        while i and (s[i - 1].isalnum()):
+            i -= 1
+        s = "%s(%s/100)%s" % (s[:i], s[i:m.start() + 1], s[m.end():])
 
 
 def _ev(node):
@@ -49,8 +78,8 @@ def _ev(node):
         return node.value
     if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
         a, b = _ev(node.left), _ev(node.right)
-        if isinstance(node.op, ast.Pow) and (abs(b) > 10000 or isinstance(a, int)
-                                             and a.bit_length() * abs(b) > MAX_BITS):
+        if (isinstance(node.op, ast.Pow) and isinstance(a, int) and isinstance(b, int) and abs(a) > 1
+                and a.bit_length() * abs(b) > MAX_BITS):
             raise CalcError("too big")
         return _BIN[type(node.op)](a, b)
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UN:
@@ -75,7 +104,7 @@ def evaluate(expr):
         v = _ev(tree)
     except CalcError:
         raise
-    except (SyntaxError, TypeError, ValueError, ZeroDivisionError, OverflowError) as e:
+    except (SyntaxError, TypeError, ValueError, ArithmeticError, MemoryError, RecursionError) as e:
         raise CalcError(str(e)) from None
     if isinstance(v, complex):
         raise CalcError("complex")

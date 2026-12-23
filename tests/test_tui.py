@@ -28,6 +28,28 @@ ESC, ENTER, DOWN, UP, HOME, END = "\x1b", "\r", "\x1b[B", "\x1b[A", "\x1b[H", "\
 ALT_X = "\x1bx"
 
 
+class Screen(pyte.Screen):
+    """pyte does not know the commands that scroll the text (SU and SD)."""
+
+    def _scroll(self, n, line, move):
+        x, y = self.cursor.x, self.cursor.y
+        self.cursor.y = line
+        for _i in range(n or 1):
+            move()
+        self.cursor.x, self.cursor.y = x, y
+
+    def scroll_up(self, n=1):
+        self._scroll(n, self.margins.bottom if self.margins else self.lines - 1, self.index)
+
+    def scroll_down(self, n=1):
+        self._scroll(n, self.margins.top if self.margins else 0, self.reverse_index)
+
+
+class Stream(pyte.ByteStream):
+    csi = dict(pyte.ByteStream.csi, S="scroll_up", T="scroll_down")
+    events = pyte.ByteStream.events | {"scroll_up", "scroll_down"}
+
+
 class Term:
     def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None):
         self.rows, self.cols = rows, cols
@@ -49,8 +71,8 @@ class Term:
             os.chdir(str(tmp_path))
             os.execve(sys.executable, [sys.executable, "-m", "ded"] + [str(a) for a in args], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        self.screen = pyte.Screen(cols, rows)
-        self.stream = pyte.ByteStream(self.screen)
+        self.screen = Screen(cols, rows)
+        self.stream = Stream(self.screen)
         self.exited = None
         self.pump(1.5)
 
@@ -571,3 +593,180 @@ def test_file_name_that_is_not_utf8(term, tmp_path):
     t.quit()
     assert os.path.exists(name)
     assert (tmp_path / "cfg" / "ded" / "state.json").exists()
+
+
+# ---------------------------------------------------------------- 0.7.1
+def test_starting_with_a_folder_shows_its_files(term, tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "one.txt").write_text("text of one", encoding="utf-8")
+    t = term("docs")
+    t.wait_for("one.txt")
+    t.keys("one", ENTER)
+    t.wait_for("text of one")
+    t.quit()
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/mem"), reason="needs a file that cannot be read")
+def test_starting_with_an_unreadable_file(term):
+    t = term("/proc/self/mem")
+    t.wait_for("Cannot open file")
+    t.keys(ENTER)
+    t.wait_for("Untitled")
+    t.quit()
+
+
+def test_ask_each_stays_inside_the_block(term, tmp_path):
+    f = tmp_path / "r.txt"
+    f.write_text("cat\ncat\ncat\ncat\n", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False})
+    t.keys(DOWN, "\x1b[1;2B", "\x1b[1;2B", "\x12")         # Shift+Down twice, Ctrl+R
+    t.wait_for("Replace with")
+    t.keys("cat", "\t", "dog", ENTER)
+    t.wait_for("How to replace?")
+    t.keys("a")
+    t.wait_for("Replace this occurrence?")
+    t.keys("y")
+    t.wait_for("Replace this occurrence?")
+    t.keys("y")
+    t.wait_for("Replaced: 2")
+    t.keys(F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "cat\ndog\ndog\ncat\n"
+
+
+def test_block_that_cannot_be_written_leaves_the_old_file(term, tmp_path):
+    f = tmp_path / "w.txt"
+    f.write_bytes("Привет, как дела у вас сегодня\r\n".encode("cp1251"))
+    old = tmp_path / "old.txt"
+    old.write_text("precious", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False})
+    t.wait_for("CP1251")
+    t.keys("日", "\x01", F10, "w")                         # select all, File -> Write block
+    t.wait_for("Write block to file")
+    t.keys("old.txt", ENTER)
+    t.wait_for("File exists")
+    t.keys("r")
+    t.wait_for("Error")
+    t.keys(ENTER)
+    t.quit()
+    assert old.read_text(encoding="utf-8") == "precious"
+
+
+def test_macro_stops_when_nothing_is_found(term, tmp_path):
+    f = tmp_path / "m.txt"
+    f.write_text("a1 a2 a3\n", encoding="utf-8")
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("\x06", "zz", ENTER)                          # a search that finds nothing
+    t.wait_for("Not found")
+    t.keys("\x1bm", "\x1b[18;2~", "x", "\x1bm")            # record: find next, type x
+    t.wait_for("Macro recorded")
+    t.keys("\x1bp")
+    t.wait_for("Not found")
+    t.keys(F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "xa1 a2 a3\n"
+
+
+def test_suggestion_that_reads_like_a_command(term, tmp_path):
+    f = tmp_path / "s.txt"
+    f.write_text("Stpo now\n", encoding="utf-8")
+    t = term(f)
+    t.keys("\x1b[18;5~")
+    t.wait_for("Not in dictionary", timeout=30)
+    t.wait_for("Stop")
+    t.keys(ENTER)                                       # the first one is "Stop"
+    t.wait_for("Stop now", timeout=10)
+    t.keys(F2)
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "Stop now\n"
+
+
+def test_settings_file_with_a_mistake(term, tmp_path):
+    t = term(tmp_path / "cfg" / "ded" / "config.json")
+    t.wait_for("language")
+    t.keys("x", F2)
+    t.wait_for("There is a mistake")
+    t.keys(ENTER, "\x7f", F2)
+    t.wait_for("Settings applied")
+    t.quit()
+
+
+def test_drag_past_the_bottom_scrolls(term, tmp_path):
+    f = tmp_path / "d.txt"
+    f.write_text("".join("line %d\n" % i for i in range(1, 60)), encoding="utf-8")
+    t = term(f, cfg={"spell_check": False})
+    t.keys("\x1b[<0;8;5M", *["\x1b[<32;8;%dM" % (23 + i % 2) for i in range(6)], wait=0.1)
+    t.keys("\x1b[<0;8;24m")
+    t.wait_for("line 25")
+    t.wait_for("Block:")
+    t.quit()
+
+
+def test_wheel_scrolls_a_wrapped_paragraph_by_rows(term, tmp_path):
+    f = tmp_path / "p.txt"
+    f.write_text("\n".join(" ".join("w%d_%d" % (p, i) for i in range(200)) for p in range(5)), encoding="utf-8")
+    t = term(f, cfg={"spell_check": False, "word_wrap": True})
+    t.wait_for("w0_0 ")
+    t.keys("\x1b[<65;8;5M")
+    t.pump(0.5)
+    assert "w0_0 " not in t.text() and "w0_60 " in t.text() and "w3_0 " not in t.text()
+    t.quit()
+
+
+def test_new_file_that_another_program_created_meanwhile(term, tmp_path):
+    f = tmp_path / "n.txt"
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("mine")
+    f.write_text("theirs", encoding="utf-8")
+    t.keys(F2)
+    t.wait_for("Save anyway")
+    t.keys("n")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "theirs"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write to any file")
+def test_write_protected_file_asks_first(term, tmp_path):
+    f = tmp_path / "ro.txt"
+    f.write_text("text\n", encoding="utf-8")
+    f.chmod(0o444)
+    t = term(f, cfg={"autocorrect": False})
+    t.keys("x", F2)
+    t.wait_for("is write-protected")
+    t.keys("n")
+    assert f.read_text(encoding="utf-8") == "text\n"
+    t.keys(F2)
+    t.wait_for("is write-protected")
+    t.keys("y")
+    t.wait_for("Saved")
+    t.quit()
+    assert f.read_text(encoding="utf-8") == "xtext\n"
+
+
+def _resize(t, rows, cols):
+    fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    t.screen.resize(rows, cols)
+    t.pump(0.3)
+
+
+def test_long_menu_in_a_window_that_becomes_taller(term, tmp_path):
+    t = term(tmp_path / "a.txt", rows=10, cols=80)
+    t.keys("\x1bt", END)
+    _resize(t, 50, 80)
+    t.wait_for("Key bindings")
+    t.keys(ESC)
+    t.quit()
+
+
+def test_list_in_a_tiny_window(term, tmp_path):
+    t = term(tmp_path / "a.txt")
+    t.keys("\x1b0")
+    _resize(t, 3, 15)
+    t.keys(DOWN, "\x1b[6~", "\x1b[5~")
+    _resize(t, 24, 80)
+    t.wait_for("Windows")
+    t.keys(ESC)
+    t.quit()

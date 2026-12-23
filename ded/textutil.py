@@ -12,7 +12,7 @@ def char_width(ch):
     if o < 32 or o == 127:
         return 2  # shown as ^X
     if o < 0x300:
-        return 1
+        return 1    # also the control characters 80..9F, see special_glyph
     if unicodedata.combining(ch):
         return 0
     cat = unicodedata.category(ch)
@@ -132,7 +132,7 @@ def special_glyph(ch, show_ws):
     if is_styled(ch):
         return plain_letter(ch)
     cat = unicodedata.category(ch)
-    if cat in ("Cf", "Zl", "Zp"):
+    if cat in ("Cc", "Cf", "Zl", "Zp"):     # Cc: a terminal could take U+009B for a command
         return "-" if ch == "\u00ad" else "\u2666"
     if show_ws and cat == "Zs":
         return "\u00b0" + " " * (char_width(ch) - 1)
@@ -149,7 +149,7 @@ def _cell(x, ch, tabw, show_ws):
     if o < 32 or o == 127:
         return 2, ctrl_repr(ch), True
     w = char_width(ch)
-    if o >= 0xa0:
+    if o >= 0x80:
         g = special_glyph(ch, show_ws)
         if g is not None:
             return w, g, ("emph" if is_styled(ch) else True)
@@ -188,6 +188,7 @@ def wrap_points(line, width, tabw):
     seg_start = 0
     seg_x = 0
     last_space = -1
+    space_x = 0             # column right after that space
     x = 0
     i = 0
     n = len(line)
@@ -204,12 +205,12 @@ def wrap_points(line, width, tabw):
                 new = i
             starts.append(new)
             seg_start = new
-            seg_x = col_to_x(line, new, tabw)
+            seg_x = x if new == i else space_x
             last_space = -1
             continue
-        if ch in " \t":
-            last_space = i
         x += w
+        if ch in " \t":
+            last_space, space_x = i, x
         i += 1
     return tuple(starts)
 
@@ -312,3 +313,11 @@ def to_latin(ch):
 
 def to_cyrillic(ch):
     return EN2RU.get(ch, ch)
+
+
+def latin_key(k):
+    """A letter key in the Cyrillic layout as the Latin letter on the same key; "." is "/" there.
+    For screens where letters are commands."""
+    if isinstance(k, str) and len(k) == 1 and (k == "." or not k.isascii()):
+        return to_latin(k)
+    return k

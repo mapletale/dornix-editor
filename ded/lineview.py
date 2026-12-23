@@ -53,6 +53,10 @@ class Folds:
     def delete(self, r1, r2, keep):
         rows = self.rows
         if keep == "last":
+            # the heading of a folded section goes away without its text: open the section,
+            # or the text would stay hidden under whatever stands above
+            while min(rows[r1:r2]) < rows[r2]:
+                self.unfold(max(rows.rfind(v, r1, r2) for v in range(rows[r2])))
             rows[r1:r2] = b""
             return
         first = rows[r1]

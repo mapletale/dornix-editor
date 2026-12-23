@@ -136,12 +136,17 @@ def detect(data):
     return best or "latin-1"
 
 
+def errors_for(codec):
+    """The error handler that loses nothing: UTF-16 may hold halves of character pairs."""
+    return "surrogatepass" if codec.startswith("utf-16") else "surrogateescape"
+
+
 def decode(data, codec=None):
     """Decode bytes; return (text, codec)."""
     if codec is None:
         codec = detect(data)
     # unreadable bytes are kept as "surrogates" and written back unchanged on save
     try:
-        return data.decode(codec, "surrogateescape"), codec
+        return data.decode(codec, errors_for(codec)), codec
     except UnicodeDecodeError:      # utf-16 and the like do not support surrogateescape
         return data.decode(codec, errors="replace"), codec

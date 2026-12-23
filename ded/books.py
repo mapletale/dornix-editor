@@ -170,8 +170,8 @@ def load(path, data=None, codec=None):
                 book = load_text(text)
     except BookError:
         raise
-    except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, LookupError) as e:
-        raise BookError(str(e)) from None
+    except Exception as e:      # damaged, encrypted or packed in an unknown way: many error types
+        raise BookError(str(e) or type(e).__name__) from None
     if not book.title:
         book.title = re.sub(r"\.(fb2\.zip|[^.]+)$", "", name, flags=re.I)
     book = _finish(book)
@@ -509,6 +509,8 @@ class _HTMLBlocks(HTMLParser):
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
         a = dict(attrs)
+        if tag == "body":
+            self.skip = 0               # <head> was never closed, which HTML allows
         if self.skip:
             if tag in _SKIP_TAGS and tag not in _VOID:
                 self.skip += 1

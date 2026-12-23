@@ -521,6 +521,16 @@ RU = {    '  [%d lines]': '  [строк: %d]',
     'to&GGLE cASE': '&иНВЕРСИЯ рЕГИСТРА',
     'unknown encoding: %s': 'неизвестная кодировка: %s',
     '←→ go   Tab side   Enter edit   Esc close': '←→ отличия   Tab сторона   Enter править   Esc выход',
+    'Write-protected file':
+        'Файл защищён от записи',
+    '"%s" is write-protected.\nSave anyway?':
+        'Файл «%s» защищён от записи.\nВсё равно сохранить?',
+    'Macro stopped':
+        'Макрос остановлен',
+    'There is a mistake in the file, it was not applied:\n%s':
+        'В файле ошибка, он не применён:\n%s',
+    'There is a mistake in %s, it is not used':
+        'В файле %s ошибка, он не используется',
 }
 
 FR = {    '  [%d lines]': '  [%d lignes]',
@@ -1020,6 +1030,16 @@ FR = {    '  [%d lines]': '  [%d lignes]',
     'to&GGLE cASE': 'In&verser la casse',
     'unknown encoding: %s': 'codage inconnu : %s',
     '←→ go   Tab side   Enter edit   Esc close': '←→ aller   Tab côté   Entrée modifier   Échap fin',
+    'Write-protected file':
+        'Fichier protégé',
+    '"%s" is write-protected.\nSave anyway?':
+        '« %s » est protégé en écriture.\nEnregistrer quand même ?',
+    'Macro stopped':
+        'Macro arrêtée',
+    'There is a mistake in the file, it was not applied:\n%s':
+        "Il y a une erreur dans le fichier, il n'est pas appliqué :\n%s",
+    'There is a mistake in %s, it is not used':
+        "Il y a une erreur dans %s, il n'est pas utilisé",
 }
 
 _TABLES = {"ru": RU, "fr": FR}

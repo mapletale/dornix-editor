@@ -169,13 +169,26 @@ class KeyReader:
         """Read one key. Return a name, ('Paste', text) or None."""
         if self.pending:
             if self.playing:
-                self.playing -= 1
+                self.playing -= 1       # macro keys come first, see interrupted()
             return self.pending.popleft()
         k = self._read(timeout)
         rec = getattr(self.app, "recording", None)
         if rec is not None and k is not None and k not in ("Mouse", "Resize"):
             rec.append(k)
         return k
+
+    def stop(self):
+        """Drop the macro keys that are still queued."""
+        if self.playing:
+            self.pending.clear()
+            self.playing = 0
+
+    def interrupted(self):
+        """While a macro plays: did the user press Esc? Other keys wait for the end of it."""
+        k = self._read(0)
+        if k is not None and k != "Esc":
+            self.pending.append(k)
+        return k == "Esc"
 
     def play(self, keys):
         self.pending.extend(keys)
