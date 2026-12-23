@@ -210,6 +210,9 @@ class KeyReader:
             return "Esc"
         if isinstance(k, int):
             name = _int_key(k)
+            if name in ("Resize", "Mouse"):     # not Alt+: Esc, and then something else happened
+                self.pending.append(name)
+                return "Esc"
             return name if name.startswith("M-") else "M-" + name
         if k == "\x1b":
             # two Esc in a row are two key presses (for example Esc and then Alt+X while

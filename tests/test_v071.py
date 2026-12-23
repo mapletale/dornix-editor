@@ -1,6 +1,7 @@
 """Version 0.7.1: bugs found while looking at the whole editor again."""
 
 import codecs
+import curses
 import json
 import os
 import random
@@ -328,3 +329,11 @@ def test_replace_in_whole_lines_does_not_touch_the_next_one():
     d.set_cursor(2, 0)
     assert d.replace_all(re.compile("^"), "> ", regex=True, in_selection=True) == 2
     assert d.lines == ["> a", "> b", "c"]
+
+
+def test_esc_just_before_a_resize_or_a_click():
+    keys = KeyReader(None)
+    for code, name in ((curses.KEY_RESIZE, "Resize"), (curses.KEY_MOUSE, "Mouse")):
+        came = ["\x1b", code]
+        keys._get = lambda timeout: came.pop(0) if came else None
+        assert [keys.read(), keys.read()] == ["Esc", name]

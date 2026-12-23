@@ -764,8 +764,10 @@ def _resize(t, rows, cols):
 def test_long_menu_in_a_window_that_becomes_taller(term, tmp_path):
     t = term(tmp_path / "a.txt", rows=10, cols=80)
     t.keys("\x1bt", END)
+    t.wait_for("Settings file")
+    assert "Check spelling" not in t.text()
     _resize(t, 50, 80)
-    t.wait_for("Key bindings")
+    t.wait_for("Check spelling")
     t.keys(ESC)
     t.quit()
 
