@@ -123,6 +123,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Calculator** (Alt+= or Ctrl+F9): type `12*3+4 =` and press Alt+=; the answer goes after the "=",
   or select an expression. **Add up numbers in block** (Tools): select a column of numbers
   (Alt+Shift+arrows) to get the sum, average, minimum and maximum; the total can be inserted below the column.
+  Percent works as on a pocket calculator: `200+10%` is 220.
   Without an expression Alt+= opens a calculator window with buttons for the mouse and the keyboard.
 - **Word completion** (Alt+/, Alt+→ or Ctrl+Space): words from open documents; press again for the next match.
 - **Invisible characters** (Ctrl+F8 or View → Show invisible characters), like ¶ in Word: `·` space,

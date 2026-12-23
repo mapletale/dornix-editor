@@ -384,3 +384,13 @@ def test_wheel_down_with_the_old_mouse_interface(monkeypatch):
     states = [keys_module.read_mouse()[4] for _i in range(5)]
     assert states == [keys_module.BUTTON5, curses.BUTTON1_PRESSED, move, curses.BUTTON1_RELEASED,
                       keys_module.BUTTON5]
+
+
+@pytest.mark.parametrize("expr, answer", [
+    ("200+10%", "220"), ("200-10%", "180"), ("200*10%", "20"), ("200/10%", "2000"),
+    ("100+10%-10%", "99"), ("(100+100)+(5+5)%", "220"), ("19,99-15%", "16,9915"), ("-100+10%", "-110"),
+    ("2*100+10%", "220"), ("200+2*10%", "200.2"), ("10%", "0.1"), ("10%+5%", "0.15"),
+    ("10%%", "0.001"), ("sqrt(4)%", "0.02"), ("50+sqrt(16)%", "52"),
+])
+def test_percent_as_on_a_pocket_calculator(expr, answer):
+    assert calc.fmt(*calc.evaluate(expr)) == answer
