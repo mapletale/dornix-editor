@@ -6,6 +6,7 @@ Names: 'a', 'Я' (printable characters), 'Enter', 'Tab', 'Backspace', 'Esc',
 """
 
 import curses
+import os
 import re
 import sys
 from collections import deque
@@ -148,10 +149,33 @@ def _char_key(ch):
     return ch
 
 
+# ncurses with the old mouse interface (macOS) has no fifth button: the wheel turned down
+# comes as "the mouse moved", the same as a drag
+_OLD_MOUSE = curses.REPORT_MOUSE_POSITION == 0x8000000
+BUTTON5 = getattr(curses, "BUTTON5_PRESSED", 0x200000)
+_PRESSED = curses.BUTTON1_PRESSED | curses.BUTTON2_PRESSED | curses.BUTTON3_PRESSED
+_RELEASED = curses.BUTTON1_RELEASED | curses.BUTTON2_RELEASED | curses.BUTTON3_RELEASED
+_held = False       # a mouse button is down
+
+
+def read_mouse():
+    """curses.getmouse(), but the wheel turned down is BUTTON5 everywhere."""
+    global _held
+    i, x, y, z, state = curses.getmouse()
+    if state & _RELEASED:
+        _held = False
+    elif state & _PRESSED:
+        _held = True
+    elif _OLD_MOUSE and state == curses.REPORT_MOUSE_POSITION and not _held:
+        state = BUTTON5         # without a button the terminal does not report moving
+    return i, x, y, z, state
+
+
 class KeyReader:
     def __init__(self, win):
         self.win = win
         self.pending = deque()
+        self._tty_size = None
 
     def _get(self, timeout):
         self.win.timeout(timeout)
@@ -194,7 +218,30 @@ class KeyReader:
         self.pending.extend(keys)
         self.playing += len(keys)
 
+    def _check_size(self):
+        """Resize the screen if curses has missed it.
+
+        curses looks for a resize only while it draws or waits: one that came in between
+        would stay unnoticed until the next key.
+        """
+        if sys.platform == "win32" or "LINES" in os.environ or "COLUMNS" in os.environ:
+            return
+        try:
+            cols, rows = size = os.get_terminal_size(sys.__stdout__.fileno())
+        except (OSError, ValueError, AttributeError):
+            return
+        if size == self._tty_size:
+            return
+        self._tty_size = size
+        if rows > 0 and cols > 0 and (rows, cols) != self.win.getmaxyx():
+            try:
+                curses.resizeterm(rows, cols)       # the next key is KEY_RESIZE
+            except curses.error:
+                pass
+
     def _read(self, timeout):
+        if timeout < 0 or timeout >= 1000:
+            self._check_size()
         k = self._get(timeout)
         if k is None:
             return None

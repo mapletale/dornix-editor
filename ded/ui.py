@@ -7,6 +7,7 @@ import time
 
 from . import clipboard
 from .i18n import _
+from .keys import BUTTON5, read_mouse
 from .textutil import display_width, char_width, to_latin, to_cyrillic, word_left, word_right
 
 
@@ -162,9 +163,9 @@ class UI:
             self.app.draw(show_cursor=False)
 
     def read_key(self):
-        k = self.app.keys.read()
+        k = None
         while k is None:
-            k = self.app.keys.read()
+            k = self.app.keys.read(1000)    # wakes up to notice a missed resize
         if k == "Resize":
             try:
                 curses.update_lines_cols()
@@ -213,7 +214,7 @@ class UI:
 
     def _mouse_click(self):
         try:
-            _id, mx, my, _z, bstate = curses.getmouse()
+            _id, mx, my, _z, bstate = read_mouse()
         except curses.error:
             return False
         return bool(bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED |
@@ -276,7 +277,7 @@ class UI:
                 return cancel
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 if my == y + h - 2 and bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
@@ -387,12 +388,12 @@ class UI:
                 query = query[:-1]
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
                     idx = max(0, idx - 3)
-                elif bs & _BUTTON5:
+                elif bs & BUTTON5:
                     idx = min(len(vis) - 1, idx + 3)
                 elif y + 1 <= my < y + 1 + rows and x <= mx < x + w:
                     j = top + my - y - 1
@@ -545,12 +546,12 @@ class UI:
                 top = len(lines)
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
                     top -= 3
-                elif bs & _BUTTON5:
+                elif bs & BUTTON5:
                     top += 3
 
     def file_dialog(self, title, start_dir=None, name="", must_exist=True):
@@ -677,12 +678,12 @@ class UI:
                     edit.set(vis[sel][0] + ("/" if vis[sel][1] and vis[sel][0] != ".." else ""))
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 if bs & curses.BUTTON4_PRESSED:
                     sel = max(0, sel - 3)
-                elif bs & _BUTTON5:
+                elif bs & BUTTON5:
                     sel = min(len(vis) - 1, sel + 3)
                 elif y + 4 <= my < y + 4 + rows:
                     j = top + my - y - 4
@@ -805,8 +806,6 @@ _ALIASES = {"да": "y", "нет": "n", "отмена": "c", "все": "a", "с�
             "заменить": "r", "дописать": "a", "подтверждать": "p", "по": "l",
             "oui": "y", "non": "n", "annuler": "c", "tout": "a", "arrêt": "q", "remplacer": "r",
             "ajouter": "a", "confirmer": "p"}
-
-_BUTTON5 = getattr(curses, "BUTTON5_PRESSED", 0x200000)
 
 
 def _wrap(text, width):

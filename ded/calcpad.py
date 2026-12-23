@@ -5,6 +5,7 @@ import re
 
 from . import calc, clipboard
 from .i18n import _
+from .keys import read_mouse
 from .ui import clip_left
 
 KEYS = [["C", "←", "%", "/"],
@@ -188,7 +189,7 @@ class CalcPad:
 
     def _clicked(self):
         try:
-            _id, mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = read_mouse()
         except curses.error:
             return None
         if bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED | curses.BUTTON1_DOUBLE_CLICKED):

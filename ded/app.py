@@ -25,13 +25,13 @@ from .buffer import Buffer, write_private
 from .document import Document, Settings
 from .helptext import help_text
 from .i18n import _, N_, LANGUAGES, set_language, get_language
-from .keys import KeyReader
+from .keys import BUTTON5, KeyReader, read_mouse
 from .textutil import cells_from, col_to_x, x_to_col, display_width, wrap_points, is_word
 from .syntax import highlight
 from .spell import Speller
 from .themes import Palette, THEMES, THEME_ORDER
 from .trash import Trash
-from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
+from .ui import UI, clip, clip_left, hot_match, parse_hot
 
 WINDOWS = sys.platform == "win32"
 LONG_LINE = 5000        # longer lines: highlight and spell check only the visible part
@@ -1260,11 +1260,11 @@ class App:
     # ================================================================ mouse
     def on_mouse(self):
         try:
-            _id, mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = read_mouse()
         except curses.error:
             return
         pressed = bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)
-        if bs & curses.BUTTON4_PRESSED or bs & _BUTTON5:
+        if bs & curses.BUTTON4_PRESSED or bs & BUTTON5:
             pane = self._pane_at(my) or self.pane
             self._scroll(pane, -3 if bs & curses.BUTTON4_PRESSED else 3)
             if pane is self.pane:
@@ -1638,7 +1638,7 @@ class App:
                 return self.execute(items[sel][2])
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 click = bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED | curses.BUTTON1_RELEASED)
@@ -2085,7 +2085,7 @@ class App:
                 sel = (sel + cols) % len(chars)
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 r = my - y - 1

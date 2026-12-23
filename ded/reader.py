@@ -349,14 +349,15 @@ class Reader:
 
     def _mouse(self):
         import curses
+        from .keys import BUTTON5, read_mouse
         try:
-            _id, mx, _my, _z, bs = curses.getmouse()
+            _id, mx, _my, _z, bs = read_mouse()
         except curses.error:
             return
         step = 2 if self.two else 1
         if bs & curses.BUTTON4_PRESSED:
             self.page = max(0, self.page - step)
-        elif bs & getattr(curses, "BUTTON5_PRESSED", 0x200000):
+        elif bs & BUTTON5:
             self.page = min(len(self.pages) - 1, self.page + step)
         elif bs & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
             _H, W = self.ui.size()

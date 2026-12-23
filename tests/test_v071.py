@@ -15,6 +15,7 @@ from ded import autocorrect, books, calc, calcpad, config, hexview, syntax, text
 from ded.app import App, _Area
 from ded.buffer import Buffer, write_private
 from ded.document import Document
+import ded.keys as keys_module
 from ded.keys import KeyReader
 
 
@@ -337,3 +338,49 @@ def test_esc_just_before_a_resize_or_a_click():
         came = ["\x1b", code]
         keys._get = lambda timeout: came.pop(0) if came else None
         assert [keys.read(), keys.read()] == ["Esc", name]
+
+
+def test_resize_that_curses_has_missed(monkeypatch):
+    class Win:
+        size, came = (10, 80), []
+
+        def getmaxyx(self):
+            return self.size
+
+        def timeout(self, _ms):
+            pass
+
+        def get_wch(self):
+            if not self.came:
+                raise curses.error("no input")
+            return self.came.pop(0)
+
+    win = Win()
+
+    def resizeterm(rows, cols):
+        win.size = (rows, cols)
+        win.came.append(curses.KEY_RESIZE)
+
+    monkeypatch.delenv("LINES", raising=False)
+    monkeypatch.delenv("COLUMNS", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "__stdout__", open(os.devnull))
+    monkeypatch.setattr(os, "get_terminal_size", lambda fd=1: os.terminal_size((80, 50)))
+    monkeypatch.setattr(curses, "resizeterm", resizeterm, raising=False)
+    keys = KeyReader(win)
+    assert keys.read(0) is None and win.size == (10, 80)    # only when it is about to wait
+    assert keys.read(1000) == "Resize" and win.size == (50, 80)
+    assert keys.read(1000) is None
+    win.size = (24, 80)         # curses insists on its own size: no endless redrawing
+    assert keys.read(1000) is None
+
+
+def test_wheel_down_with_the_old_mouse_interface(monkeypatch):
+    move = curses.REPORT_MOUSE_POSITION
+    came = [move, curses.BUTTON1_PRESSED, move, curses.BUTTON1_RELEASED, move]
+    monkeypatch.setattr(keys_module, "_OLD_MOUSE", True)
+    monkeypatch.setattr(keys_module, "_held", False)
+    monkeypatch.setattr(curses, "getmouse", lambda: (0, 1, 2, 0, came.pop(0)))
+    states = [keys_module.read_mouse()[4] for _i in range(5)]
+    assert states == [keys_module.BUTTON5, curses.BUTTON1_PRESSED, move, curses.BUTTON1_RELEASED,
+                      keys_module.BUTTON5]
