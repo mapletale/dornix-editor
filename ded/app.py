@@ -2411,7 +2411,7 @@ class App:
                 os.replace(base + ".txt.tmp", base + ".txt")
                 with open(base + ".json", "w", encoding="utf-8") as f:
                     json.dump({"path": doc.buf.path and os.path.abspath(doc.buf.path),
-                               "time": time.time(), "encoding": doc.buf.encoding}, f, ensure_ascii=False)
+                               "time": time.time(), "encoding": doc.buf.encoding}, f)
                 doc._autosaved = version
             except OSError:
                 pass
