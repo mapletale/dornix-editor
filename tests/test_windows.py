@@ -63,8 +63,15 @@ class WinTerm:
                              % (needle, self.text(), "".join(self.raw)[-2000:]))
 
     def close(self):
-        if self.p.isalive():
-            self.p.terminate(force=True)
+        try:
+            if self.p.isalive():
+                self.p.terminate(force=True)
+        except PermissionError:         # it is ending already
+            end = time.time() + 10
+            while self.p.isalive() and time.time() < end:
+                time.sleep(0.1)
+            if self.p.isalive():
+                raise
 
 
 @pytest.fixture

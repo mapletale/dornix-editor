@@ -26,6 +26,7 @@ def folders(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "config_dir", lambda: str(tmp_path / "cfg"))
     monkeypatch.setattr(config, "state_dir", lambda: str(tmp_path / "state"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
 
 
