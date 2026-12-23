@@ -141,6 +141,9 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   without undoing the edits made since. The list lives until the editor is closed.
 - **Comparing two texts** (Window → Compare two texts, or `ded -d old.txt new.txt`): side by side, similar
   lines opposite each other, changed words highlighted, long lines wrapped. Enter goes to that place in the editor.
+- **Journal of files** (File → Journal of files): what you saved, day by day, with the time of the first and
+  last save. Enter opens the file again where you left it; type `22.12` or part of a name to filter.
+  It is **off by default**: turn it on in Tools → Switch features on and off. See [Privacy](#privacy).
 - **Switch off what you do not need**: Tools → Switch features on and off. A feature that is off
   disappears from the menus and frees its keys.
 - **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
@@ -188,7 +191,22 @@ Stored in `~/.config/ded/config.json` (on Windows, `%APPDATA%\ded`) and changed 
 View and Format menus: language (`"language": "en" | "ru" | "fr"`), cursor shape (`"cursor"`),
 theme, line numbers, tab width, right margin, auto wrap, AutoCorrect (`"autocorrect"`),
 ruler (`"ruler"`), optional features (`"filter"`, `"folding"`, `"trash"`, `"compare"`,
-`"calc_buttons"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
+`"calc_buttons"`, `"journal"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
+
+## Privacy
+
+ded has no telemetry and never uses the network. It remembers recent files, cursor positions, bookmarks and
+search history in `state.json` next to the settings, and keeps autosaved copies of unsaved text.
+
+The journal of files, when you turn it on, adds the time and the full path of every file you save. It never
+stores the text.
+
+- It is kept in `~/.local/state/ded/journal/` (Windows: `%LOCALAPPDATA%\ded\journal`), one text file per
+  month. On Linux and macOS only your user can read it. Files older than a year are deleted.
+- Temporary files, git commit messages and ded's own files are never recorded. Add your own folders to
+  `journal_exclude` in the settings file, for example `"journal_exclude": ["~/private"]`.
+- Del in the journal deletes one day or everything. When you turn the journal off, ded asks whether to delete
+  what was collected. Other ded windows that are already open keep their setting until they are restarted.
 
 ## Development
 

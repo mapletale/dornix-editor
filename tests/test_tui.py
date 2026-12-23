@@ -39,8 +39,9 @@ class Term:
         (cfgdir / "config.json").write_text(json.dumps(conf), encoding="utf-8")
         env = dict(os.environ, TERM=term, LANG="C.UTF-8", LC_ALL="C.UTF-8",
                    XDG_CONFIG_HOME=str(tmp_path / "cfg"), XDG_STATE_HOME=str(tmp_path / "state"),
-                   XDG_DATA_HOME=str(tmp_path / "data"), PYTHONPATH=ROOT, DED_DEBUG="1",
+                   XDG_DATA_HOME=str(tmp_path / "data"), TMPDIR=str(tmp_path / "tmp"), PYTHONPATH=ROOT, DED_DEBUG="1",
                    ESCDELAY="25")
+        (tmp_path / "tmp").mkdir(exist_ok=True)     # the journal skips temporary files
         env.pop("WAYLAND_DISPLAY", None)
         env.pop("DISPLAY", None)
         self.pid, self.fd = pty.fork()
@@ -520,3 +521,53 @@ def test_switched_off_feature_leaves_menu_and_key(term, tmp_path):
     t.wait_for("Expression")
     t.keys(ESC)
     t.quit()
+
+
+def test_journal_is_off_by_default(term, tmp_path):
+    t = term(tmp_path / "s.txt")
+    t.keys("text", F2)
+    t.wait_for("Saved")
+    t.keys("\x1bf")
+    t.wait_for("Recent files")
+    assert "Journal" not in t.text()
+    t.keys(ESC)
+    t.quit()
+    assert not (tmp_path / "state" / "ded" / "journal").exists()
+
+
+@pytest.mark.parametrize("size", [(24, 80), (12, 40)])
+def test_journal_opens_a_file_again(term, tmp_path, size):
+    a, b = tmp_path / "alpha.txt", tmp_path / "beta.txt"
+    t = term(a, b, rows=size[0], cols=size[1], cfg={"journal": True})
+    for _i in range(2):
+        t.keys("text", F2)
+        t.wait_for("Saved")
+        t.keys("\x17")                      # Ctrl+W: close the window
+    b.unlink()
+    t.keys("\x1bf", "j")
+    t.wait_for("alpha.txt")
+    t.wait_for("(no file)")
+    t.keys("beta", ENTER)
+    t.wait_for("File not")
+    assert not b.exists()
+    t.keys("\x1bf", "j", "alph", ENTER)
+    t.wait_for("Opened" if size[1] > 60 else "text")
+    t.keys("\x1bf", "j", "\x1b[3~")
+    t.wait_for("Everything")
+    t.keys("e")
+    t.wait_for("journal is empty" if size[1] > 60 else "journal")
+    t.quit()
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="file names are always UTF-8 there")
+def test_file_name_that_is_not_utf8(term, tmp_path):
+    name = os.fsdecode(os.fsencode(str(tmp_path)) + b"/caf\xe9.txt")
+    t = term(name, cfg={"journal": True})
+    t.keys("text", F2)
+    t.wait_for("Saved")
+    t.keys("\x1bf", "j")
+    t.wait_for("txt")
+    t.keys(ESC)
+    t.quit()
+    assert os.path.exists(name)
+    assert (tmp_path / "cfg" / "ded" / "state.json").exists()

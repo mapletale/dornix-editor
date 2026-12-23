@@ -119,6 +119,9 @@ HELP_EN = """\
                             Right/Left - next/previous, Tab - side, Enter - edit there
   Calculator (Alt+=)      - click the buttons or type; ( ) ^ sqrt(2) work too. Arrows and
                             Space choose a button, PgUp - earlier sums, Ins - into the text
+  File -> Journal of files - what you saved, day by day; Enter opens a file again, typing
+                            22.12 or a name filters, Del clears. Off until you switch it
+                            on below. Only time and path are kept, on this computer
   Tools -> Switch features on and off: hide what you do not need
 
 ## Reading books
@@ -254,6 +257,10 @@ HELP_RU = """\
                             Вправо/Влево - след./пред., Tab - сторона, Enter - править там
   Калькулятор (Alt+=)     - нажимайте кнопки мышью или печатайте; можно ( ) ^ sqrt(2).
                             Стрелки и пробел - выбор кнопки, PgUp - прежние, Ins - в текст
+  Файл -> Журнал файлов   - что вы сохраняли по дням; Enter открывает файл снова, набор
+                            22.12 или имени отбирает строки, Del очищает. Выключен, пока
+                            его не включат (см. ниже). Хранятся только время и путь к
+                            файлу, на этом компьютере
   Сервис -> Отключаемые функции: убрать то, что не нужно
 
 ## Чтение книг
@@ -385,6 +392,10 @@ HELP_FR = """\
                             Droite/Gauche - suiv./préc., Tab - côté, Entrée - modifier
   Calculatrice (Alt+=)    - cliquer ou taper ; ( ) ^ sqrt(2) aussi. Flèches et Espace -
                             choisir un bouton, PgPréc - calculs passés, Inser - insérer
+  Fichier -> Journal      - ce que vous avez enregistré, jour par jour ; Entrée rouvre le
+                            fichier, taper 22.12 ou un nom filtre, Suppr efface. Inactif
+                            par défaut (voir ci-dessous). Seuls l'heure et le chemin sont
+                            gardés, sur cet ordinateur
   Outils -> Choix des fonctions : masquer ce qui ne sert pas
 
 ## Lecture de livres

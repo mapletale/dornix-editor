@@ -34,6 +34,8 @@ DEFAULTS = {
     "folding": True,
     "compare": True,
     "calc_buttons": True,
+    "journal": False,           # off until asked for: it records where the user works
+    "journal_exclude": [],
     "reader_justify": False,
     "reader_width": 66,
     "reader_pages": "auto",

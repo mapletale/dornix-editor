@@ -2,6 +2,7 @@
 
 import argparse
 import bisect
+import calendar
 import curses
 import hashlib
 import itertools
@@ -13,7 +14,8 @@ import signal
 import sys
 import time
 
-from . import __version__, books, boxdraw, calc, clipboard, config, encodings, export, syntax, sysinfo
+from . import (__version__, books, boxdraw, calc, clipboard, config, encodings, export, journal,
+               syntax, sysinfo)
 from .calcpad import CalcPad, fits as calcpad_fits
 from .compare import CompareView
 from .autocorrect import AutoCorrect, load_user_table, user_file as autocorrect_file
@@ -500,6 +502,8 @@ class App:
                 return self.save_as(doc)
             return False
         self.state.touch(target, (doc.r, doc.c))
+        if self.cfg["journal"]:
+            journal.add(target, self.cfg["journal_exclude"])
         self._drop_autosave(doc)
         if path:
             doc.lang = syntax.detect(target, buf.lines[0] if buf.lines else "")
@@ -1348,7 +1352,7 @@ class App:
         return [
             (_("&File"), [
                 (_("&New"), "C-n", "new"), (_("&Open..."), "F3", "open"),
-                (_("&Recent files..."), "", "recent"), None,
+                (_("&Recent files..."), "", "recent"), (_("&Journal of files..."), "", "journal"), None,
                 (_("Open &book..."), "", "open_book"), (_("Read as boo&k"), "S-F3", "read_book"), None,
                 (_("&Save"), "F2", "save"), (_("Save &as..."), "S-F2", "save_as"),
                 (_("Sa&ve all"), "", "save_all"), None,
@@ -1643,6 +1647,71 @@ class App:
         i = self.ui.choose(_("Recent files"), items, filterable=True)
         if i is not None:
             self.open_path(paths[i])
+
+    def cmd_journal(self):
+        """Files by the day they were saved on; Enter opens one again."""
+        sel = 0
+        while True:
+            entries = journal.entries()
+            if not entries:
+                self.message(_("The journal is empty: files appear here when you save them"))
+                return
+            rows, full = self._journal_rows(entries)
+            i = self.ui.choose(_("Journal of files"), rows, min(sel, len(entries) - 1), full=full,
+                               hint=_("Enter - open   Del - clear   Type a date or a name"),
+                               filterable=True, delete=True)
+            if i is None:
+                return
+            if isinstance(i, tuple):
+                sel = i[1]
+                self._clear_journal(entries[sel][0])
+                continue
+            path = entries[i][3]
+            if os.path.isfile(path):
+                self.open_path(path)
+            else:
+                self.message(_("File not found: %s") % path, error=True)
+            return
+
+    def _journal_rows(self, entries):
+        """Rows cut to the screen width, and the whole dates and paths to filter by."""
+        width = self.ui.size()[1] - 8
+        home = os.path.expanduser("~")
+        days = _("Mo Tu We Th Fr Sa Su").split()
+        exists = {p: os.path.isfile(p) for p in {e[3] for e in entries}}
+        rows, full = [], []
+        for day, first, last, path in entries:
+            y, m, d = day.split("-")
+            when = "%s.%s.%s" % (d, m, y)
+            if width >= 60:
+                try:
+                    when += " " + days[calendar.weekday(int(y), int(m), int(d))]
+                except ValueError:      # no such date, the line was edited by hand
+                    pass
+                when += "  " + (first if first == last else first + "-" + last).ljust(11)
+            else:
+                when = "%s.%s %s" % (d, m, last)
+            gone = "" if exists[path] else "  " + _("(no file)")
+            if path.startswith(home + os.sep):
+                path = "~" + path[len(home):]
+            full.append("%s.%s.%s  %s%s" % (d, m, y, path, gone))
+            room = max(6, width - display_width(when) - 2 - display_width(gone))
+            rows.append(when + "  " + clip_left(path, room) + gone)
+        return rows, full
+
+    def _clear_journal(self, day):
+        r = self.ui.confirm(_("Clear the journal"), _("What should be deleted from the journal?\n"
+                                                      "The files themselves stay."),
+                            ((_("&Day %s") % ".".join(reversed(day.split("-"))), "day"), (_("&Everything"), "all"),
+                             (_("&Cancel"), None)), default=2, cancel=None)
+        if r is not None:
+            self._delete_journal(day if r == "day" else None)
+
+    def _delete_journal(self, day=None):
+        try:
+            journal.clear(day)
+        except OSError as e:
+            self.ui.message(_("Error"), _("Cannot clear the journal:\n%s") % (e.strerror or e), error=True)
 
     def cmd_save(self):
         self.save_doc()
@@ -3225,10 +3294,16 @@ class App:
         r = self.ui.form(_("Features"), fields, width=56, hint=_("Space - on/off   Enter - OK   Esc - cancel"))
         if r is None:
             return
+        was_on = self.cfg["journal"]
         self.cfg.update(r)
         self._apply_features()
         self.menus = self._build_menus()
         self._save_cfg()
+        if was_on and not self.cfg["journal"] and journal.entries():
+            if self.ui.confirm(_("Journal of files"), _("The journal is switched off.\n"
+                                                        "Delete what it has collected so far?"),
+                               default=1, cancel=False):
+                self._delete_journal()
 
     def _apply_features(self):
         """A feature that is switched off leaves no hidden lines and keeps no text."""
@@ -3412,6 +3487,7 @@ FEATURES = [
     ("trash", N_("List of &deleted text"), {"trash"}),
     ("folding", N_("&Folding of sections"), {"toggle_fold", "fold_all"}),
     ("compare", N_("&Comparing two texts"), {"compare"}),
+    ("journal", N_("&Journal of files you save"), {"journal"}),
 ]
 # these commands move lines past each other or join them, so nothing may be hidden in between
 NEED_ALL_LINES = {"line_up", "line_down", "sort", "sort_rev", "format_para", "format_para_justify",
