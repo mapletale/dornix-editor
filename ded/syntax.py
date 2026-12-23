@@ -156,6 +156,24 @@ def detect(path, first_line=""):
     return None
 
 
+# names without an extension that belong to programs, not to people
+_NOT_PROSE = {"crontab", "fstab", "hosts", "sudoers", "passwd", "group", "authorized_keys", "known_hosts",
+              "config", "vagrantfile", "jenkinsfile", "gemfile", "rakefile", "procfile", "cmakelists",
+              "justfile", "gnumakefile"}
+
+
+def is_prose(path):
+    """May the file be text for people? AutoCorrect must not bend quotes in a program, a
+    table or a settings file only because its type is not known here."""
+    if not path:
+        return True
+    folder, base = os.path.split(os.path.splitdrive(os.path.abspath(path))[1].replace("\\", "/"))
+    stem, ext = os.path.splitext(base.lower())
+    if re.fullmatch(r"\.(?=.*[a-z])[a-z0-9_+~-]{1,12}", ext):      # not "letter of 12.05"
+        return ext in (".txt", ".text", ".log")
+    return not (stem.startswith(".") or stem in _NOT_PROSE or folder == "/etc" or folder.startswith("/etc/"))
+
+
 @lru_cache(maxsize=8192)
 def highlight(line, lang):
     """Tuple of (start, end, role) for a line."""

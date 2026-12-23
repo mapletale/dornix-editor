@@ -179,6 +179,8 @@ class AutoCorrect:
         word = line[s:end]
         if not word or (s > 0 and line[s - 1] in "'’-/\\.@") or (end < len(line) and line[end] in "'’"):
             return False
+        if word == "i" and line[end:end + 1] in (".", ")"):
+            return False        # "i.e.", "i)"
         new = self.table.get(word.lower())
         if new is None or new == word:
             return False
@@ -186,7 +188,7 @@ class AutoCorrect:
             if word.isupper() and len(word) > 1:
                 new = new.upper()
             elif word[0].isupper():
-                new = new[0].upper() + new[1:]
+                new = new[:1].upper() + new[1:]
         self._replace(doc, s, end, new)
         return True
 

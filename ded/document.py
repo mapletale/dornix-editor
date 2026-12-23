@@ -46,6 +46,7 @@ class Document:
         self.left = 0
         self._draw_mem = None
         self.lang = None        # syntax highlighting language
+        self.prose = None       # text for people? None: judge by the file name
         self.blocked = False    # the last key would have joined lines with hidden ones between
 
     # ================================================================ basics
@@ -311,6 +312,16 @@ class Document:
         if r2 > r1 and c2 == 0 and not self.colsel:
             r2 -= 1
         return r1, r2
+
+    def sel_spans(self):
+        """{line: (first character, end)} of the selection."""
+        if self.colsel:
+            r1, r2, x1, x2 = self.col_rect()
+            return {r: self._cols_for_x(self.lines[r], x1, x2) for r in range(r1, r2 + 1)}
+        (r1, c1), (r2, c2) = self.sel_range()
+        last = r2 - 1 if r2 > r1 and c2 == 0 else r2    # nothing of the last line is selected
+        return {r: (c1 if r == r1 else 0, c2 if r == r2 else len(self.lines[r]))
+                for r in range(r1, last + 1)}
 
     def sel_unit(self):
         """As sel_lines, with the whole section if the last line is a folded heading."""
@@ -611,14 +622,11 @@ class Document:
     def tab(self):
         if self.has_sel() and self.sel_lines()[0] != self.sel_lines()[1]:
             return self.indent(1)
-        if self.s.expand_tabs:
-            x = self.cur_x()
-            n = self.s.tab_width - (x % self.s.tab_width)
-            text = " " * n
-        else:
-            text = "\t"
         self._begin("space")
         self.delete_sel()
+        text = "\t"
+        if self.s.expand_tabs:
+            text = " " * (self.s.tab_width - self.cur_x() % self.s.tab_width)
         self.r, self.c = self.buf.insert(self.r, self.c, text)
         self.want_x = self.cur_x()
         self._end()
@@ -773,13 +781,17 @@ class Document:
         block, other = self.lines[r1:r2 + 1], self.lines[n1:n2 + 1]
         fb, fo = self._folds_part(r1, r2), self._folds_part(n1, n2)
         a, b = min(r1, n1), max(r2, n2)
+        marks = self.buf.marks
+        step = d * len(other)
+        marks = {m + step if r1 <= m <= r2 else m - d * len(block) if n1 <= m <= n2 else m for m in marks}
         self.buf.delete(a, 0, b, len(self.lines[b]))
         self.buf.insert(a, 0, "\n".join(block + other if d < 0 else other + block))
         if fb is not None:
             self._set_folds_part(a, fb + fo if d < 0 else fo + fb)
-        self.r += d * len(other)
+        self.buf.marks = marks
+        self.r += step
         if self.anchor:
-            self.anchor = (self.anchor[0] + d * len(other), self.anchor[1])
+            self.anchor = (self.anchor[0] + step, self.anchor[1])
         self._end()
 
     def indent(self, d):
@@ -856,13 +868,16 @@ class Document:
             # do not sort the last empty line
             if r2 > 0 and self.lines[r2] == "":
                 r2 -= 1
-        block = sorted(self.lines[r1:r2 + 1], key=lambda s: s.casefold(), reverse=reverse)
-        self._replace_lines(r1, r2, block)
-
-    def _replace_lines(self, r1, r2, new_lines):
+        old = self.lines[r1:r2 + 1]
+        order = sorted(range(len(old)), key=lambda i: old[i].casefold(), reverse=reverse)
+        marks = self.buf.marks
+        if marks:                       # bookmarks go with their lines
+            place = {r1 + i: r1 + n for n, i in enumerate(order)}
+            marks = {place.get(m, m) for m in marks}
         self._begin("edit")
         self.buf.delete(r1, 0, r2, len(self.lines[r2]))
-        self.buf.insert(r1, 0, "\n".join(new_lines))
+        self.buf.insert(r1, 0, "\n".join(old[i] for i in order))
+        self.buf.marks = marks
         self.clear_sel()
         self.set_cursor(min(self.r, len(self.lines) - 1), self.c)
         self._end()
@@ -901,7 +916,53 @@ class Document:
         if new == text:
             return
         self._begin("edit")
-        self.buf.replace(r1, c1, r2, c2, new)
+        parts = new.split("\n")         # line by line, so that bookmarks and folds stay
+        for i, (a, b) in enumerate(zip(text.split("\n"), parts)):
+            if a != b:
+                c = c1 if i == 0 else 0
+                self.buf.replace(r1 + i, c, r1 + i, c + len(a), b)
+                if self.cursor == (r2, c2) and r1 + i == r2:
+                    self.c += len(b) - len(a)
+                elif self.anchor == (r2, c2) and r1 + i == r2:
+                    self.anchor = (r2, c2 + len(b) - len(a))
+        self._end()
+
+    def set_text(self, text):
+        """Replace the whole text as one undo step. Only the part that differs is touched,
+        so bookmarks and the cursor stay with their lines."""
+        old, new = self.lines, text.split("\n")
+        n = min(len(old), len(new))
+        a = 0
+        while a < n and old[a] == new[a]:
+            a += 1
+        b = 0
+        while b < n - a and old[-1 - b] == new[-1 - b]:
+            b += 1
+        if a == len(old) == len(new):
+            return
+        r1, r2 = a, len(old) - b            # old[r1:r2] becomes new[r1:e]
+        e = len(new) - b
+        shift = e - r2
+        marks = {m if m < r1 else m + shift if m >= r2 else min(m, max(r1, e - 1)) for m in self.buf.marks}
+        r, c = self.cursor
+        if r >= r2:
+            r += shift
+        self.clear_sel()
+        self.buf.filter = self.buf.folds = None
+        self._begin("edit")
+        if r1 < r2 and r1 < e:
+            self.buf.replace(r1, 0, r2 - 1, len(old[r2 - 1]), "\n".join(new[r1:e]))
+        elif r1 < e:                        # only new lines
+            if r1 < len(old):
+                self.buf.insert(r1, 0, "\n".join(new[r1:e]) + "\n")
+            else:
+                self.buf.insert(r1 - 1, len(old[r1 - 1]), "\n" + "\n".join(new[r1:e]))
+        elif r2 < len(old):                 # only lines that are gone
+            self.buf.delete(r1, 0, r2, 0)
+        else:
+            self.buf.delete(r1 - 1, len(old[r1 - 1]), r2 - 1, len(old[r2 - 1]))
+        self.buf.marks = {m for m in marks if m < len(self.lines)}
+        self.set_cursor(r, c)
         self._end()
 
     # ================================================================ clipboard
@@ -1103,26 +1164,36 @@ class Document:
         return True
 
     def replace_match(self, pattern, repl, regex=False):
-        """Replace the selected match (inside an already open undo group). Return how much
-        longer the line got."""
+        """Replace the selected match (inside an already open undo group). Return where it
+        ended before and where it ends now."""
         m = self.selection_matches(pattern)
         new = m.expand(repl) if regex else repl
         (r, c1), (_r, c2) = self.sel_range()
-        self.buf.replace(r, c1, r, c2, new)
+        end = self.buf.replace(r, c1, r, c2, new)
         self.clear_sel()
-        self.set_cursor(r, c1 + len(new))
-        return len(new) - (c2 - c1)
+        self.set_cursor(*end)           # the new text may have line breaks in it
+        return (r, c2), end
 
     def replace_all(self, pattern, repl, regex=False, in_selection=False):
+        """Replace every match, or those that lie inside the selection. Return how many."""
+        spans = None
+        r1, r2 = 0, len(self.lines) - 1
         if in_selection and self.has_sel():
-            r1, r2 = self.sel_lines()
-        else:
-            r1, r2 = 0, len(self.lines) - 1
+            spans = self.sel_spans()
+            r1, r2 = min(spans), max(spans)
         count = 0
         self._begin("edit")
-        for r in self.shown_rows(r1, r2):
+        # from the bottom: a replacement may add lines, and those above keep their numbers
+        for r in reversed(self.shown_rows(r1, r2)):
             line = self.lines[r]
-            new, k = pattern.subn(repl if regex else (lambda m: repl), line)
+            a, b = spans[r] if spans else (0, len(line))
+            out, at, k = [], 0, 0
+            for m in pattern.finditer(line, a):
+                if m.end() <= b:
+                    out += [line[at:m.start()], m.expand(repl) if regex else repl]
+                    at = m.end()
+                    k += 1
+            new = "".join(out) + line[at:]
             if k and new != line:
                 self.buf.replace(r, 0, r, len(line), new)
             count += k
@@ -1255,7 +1326,7 @@ def _case(text, mode):
         for ch in text:
             w = is_word(ch)
             out.append(ch.upper() if w and not prev else (ch.lower() if w else ch))
-            prev = w
+            prev = w or prev and ch in "'’"         # don't -> Don't
         return "".join(out)
     if mode == "sentence":
         out = []

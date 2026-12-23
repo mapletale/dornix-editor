@@ -9,7 +9,7 @@ import bisect
 import time
 
 from .i18n import _
-from .textutil import display_width, char_width
+from .textutil import display_width, char_width, latin_key
 
 INDENT = "  "           # first line of a paragraph
 QUOTE = 4               # indent of quotes and epigraphs
@@ -306,7 +306,7 @@ class Reader:
                 self.pos = self.position()
                 self.draw()
                 ui.refresh()
-                k = ui.read_key()
+                k = latin_key(ui.read_key())
                 step = 2 if self.two else 1
                 last = len(self.pages) - 1
                 if k in ("Esc", "q", "Q", "F10", "S-F3", "F3", "C-q", "M-x"):
@@ -349,14 +349,15 @@ class Reader:
 
     def _mouse(self):
         import curses
+        from .keys import BUTTON5, read_mouse
         try:
-            _id, mx, _my, _z, bs = curses.getmouse()
+            _id, mx, _my, _z, bs = read_mouse()
         except curses.error:
             return
         step = 2 if self.two else 1
         if bs & curses.BUTTON4_PRESSED:
             self.page = max(0, self.page - step)
-        elif bs & getattr(curses, "BUTTON5_PRESSED", 0x200000):
+        elif bs & BUTTON5:
             self.page = min(len(self.pages) - 1, self.page + step)
         elif bs & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
             _H, W = self.ui.size()
@@ -402,7 +403,7 @@ class Reader:
                 p = int(float(v[:-1]) * (n - 1) / 100)
             else:
                 p = int(v) - 1
-        except ValueError:
+        except (ValueError, OverflowError):
             return
         self.page = max(0, min(n - 1, p))
 

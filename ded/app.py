@@ -21,17 +21,17 @@ from .compare import CompareView
 from .autocorrect import AutoCorrect, load_user_table, user_file as autocorrect_file
 from .hexview import HexView, Source, is_binary
 from .reader import Reader
-from .buffer import Buffer
+from .buffer import Buffer, write_private
 from .document import Document, Settings
 from .helptext import help_text
 from .i18n import _, N_, LANGUAGES, set_language, get_language
-from .keys import KeyReader
+from .keys import BUTTON5, KeyReader, read_mouse
 from .textutil import cells_from, col_to_x, x_to_col, display_width, wrap_points, is_word
 from .syntax import highlight
 from .spell import Speller
 from .themes import Palette, THEMES, THEME_ORDER
 from .trash import Trash
-from .ui import UI, clip, clip_left, hot_match, parse_hot, _BUTTON5
+from .ui import UI, clip, clip_left, hot_match, parse_hot
 
 WINDOWS = sys.platform == "win32"
 LONG_LINE = 5000        # longer lines: highlight and spell check only the visible part
@@ -137,6 +137,7 @@ class App:
         self.drag = False
         self.last_click = (0, -1, -1)
         self.cursor_shape = None
+        self._drawn = False         # the screen shows what the last key did
         self._goal = None           # soft wrap: (document, cursor, column) kept by Up and Down
         self.bind = dict(BIND)
         self.bind.update({k: v for k, v in config.load_keys().items() if hasattr(self, "cmd_" + v)})
@@ -152,6 +153,7 @@ class App:
         self._back_i = None         # position in the list of edit spots (Shift+F5)
         self.ruler_y = None
         self.clip_lines = None      # this text was cut or copied as whole lines
+        self.clip_part = None       # this one started in the middle of a line
         self.compared = None        # the text the last comparison was made with
         self.autocorrect = AutoCorrect(self.cfg["language"], load_user_table())
         self.menus = self._build_menus()
@@ -195,13 +197,17 @@ class App:
 
     def _emergency_save(self):
         saved = []
+        taken = set()
         for d in self.docs:
             if d.buf.modified:
                 base = d.buf.path or os.path.join(os.path.expanduser("~"), "ded-unnamed.txt")
-                path = base + ".ded-recover"
+                path, n = base + ".ded-recover", 1
+                while path in taken:            # several untitled texts
+                    n += 1
+                    path = "%s-%d.ded-recover" % (base, n)
+                taken.add(path)
                 try:
-                    with open(path, "wb") as f:
-                        f.write(d.buf.text().encode("utf-8", "surrogateescape"))
+                    write_private(path, d.buf.text().encode("utf-8", "surrogateescape"))
                     saved.append(path)
                 except OSError:
                     pass
@@ -320,9 +326,9 @@ class App:
             if getattr(self.args, "read", False) and os.path.isfile(f):
                 self.read_book_file(f, self.args.encoding)
                 continue
-            self.open_path(f, self.args.encoding, quiet=True)
-            if line:
-                self.doc.goto_line(line)
+            d = self.open_path(f, self.args.encoding, quiet=True)
+            if line and d is not None:
+                d.goto_line(line)
         if not files and self.cfg["restore_session"]:
             self._restore_session()
         if not self.docs:
@@ -330,6 +336,9 @@ class App:
         self._recover_untitled()
         if goto:
             self.doc.goto_line(goto)
+        for name in ("config.json", "keys.json"):
+            if config.problem(name):
+                self.message(_("There is a mistake in %s, it is not used") % name, error=True)
         if getattr(self.args, "diff", False) and len(self.docs) > 1:
             self.show_doc(self.docs[0])
             self._compare(self.docs[0], self.docs[1])
@@ -482,6 +491,11 @@ class App:
                                      "Save anyway and replace those changes?") % buf.name,
                 default=1, cancel=False):
             return False
+        if target == buf.path and buf.readonly and os.path.exists(target) \
+                and not os.access(target, os.W_OK) and not self.ui.confirm(
+                _("Write-protected file"), _("\"%s\" is write-protected.\nSave anyway?") % buf.name,
+                default=1, cancel=False):
+            return False
         try:
             buf.encode()
         except UnicodeEncodeError as e:
@@ -564,7 +578,10 @@ class App:
 
     def draw(self, show_cursor=True):
         scr = self.scr
+        if not self.panes:
+            self.new_doc()          # a dialog while the first file is being opened
         H, W = self.layout()
+        self._drawn = True
         if H < 4 or W < 20:
             scr.erase()
             self.ui.put(0, 0, _("Window too small"), 0)
@@ -1022,6 +1039,8 @@ class App:
                 continue
             self._dispatch(k)
             # handle queued key presses without redrawing: fast under key repeat
+            if self.keys.playing and self.keys.interrupted():
+                self._stop_macro(_("Macro stopped"))
             for _i in range(200):
                 if not self.running:
                     break
@@ -1037,6 +1056,9 @@ class App:
         if self.msg and time.monotonic() - self.msg_time > 0.3:
             self.msg = None
         try:
+            if k == "Mouse" and not self._drawn:
+                self.draw()         # the click was made on what the screen should show by now
+            self._drawn = False
             self.handle(k)
             self.doc.reveal()
             if self.doc.blocked:
@@ -1238,14 +1260,13 @@ class App:
     # ================================================================ mouse
     def on_mouse(self):
         try:
-            _id, mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = read_mouse()
         except curses.error:
             return
         pressed = bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)
-        if bs & curses.BUTTON4_PRESSED or bs & _BUTTON5:
+        if bs & curses.BUTTON4_PRESSED or bs & BUTTON5:
             pane = self._pane_at(my) or self.pane
-            delta = -3 if bs & curses.BUTTON4_PRESSED else 3
-            pane.top = pane.doc.step_rows(pane.top, delta)
+            self._scroll(pane, -3 if bs & curses.BUTTON4_PRESSED else 3)
             if pane is self.pane:
                 self.follow = False
             return
@@ -1265,9 +1286,14 @@ class App:
                     return self.execute(cmd)
             return
         pane = self._pane_at(my)
-        if pane is None:
+        if self.drag and not pressed and pane is not self.pane:
+            # the mouse left the text with the button down: select on and scroll
             if bs & curses.BUTTON1_RELEASED:
                 self.drag = False
+            elif bs & curses.REPORT_MOUSE_POSITION:
+                self._drag_outside(-1 if my < self.pane.y else 1)
+            return
+        if pane is None:
             return
         if pane is not self.pane and pressed:
             self.active = self.panes.index(pane)
@@ -1320,6 +1346,38 @@ class App:
             self.drag = False
             if d.anchor == d.cursor:
                 d.clear_sel()
+
+    def _drag_outside(self, step):
+        d = self.doc
+        if self.pane.rowmap:
+            r, s0, e0, _left = self.pane.rowmap[0 if step < 0 else -1]
+            d.set_cursor(r, s0 if step < 0 else e0)
+        self._scroll(self.pane, step)
+        if self.cfg["word_wrap"]:
+            self._vmove(step)
+        else:
+            d.move_vert(step)
+        self.follow = True
+
+    def _scroll(self, pane, n):
+        """Scroll a pane by n screen rows, leaving the cursor where it is."""
+        d = pane.doc
+        if not self.cfg["word_wrap"]:
+            pane.top = d.step_rows(pane.top, n)
+            return
+        r, sub = min(pane.top, len(d.lines) - 1), pane.top_sub
+        for _i in range(abs(n)):
+            if n > 0:
+                if sub + 1 < len(self._wp(pane, r)):
+                    sub += 1
+                elif d.next_row(r) is not None:
+                    r, sub = d.next_row(r), 0
+            elif sub > 0:
+                sub = min(sub, len(self._wp(pane, r))) - 1
+            elif d.prev_row(r) is not None:
+                r = d.prev_row(r)
+                sub = len(self._wp(pane, r)) - 1
+        pane.top, pane.top_sub = r, sub
 
     def _pane_at(self, y):
         panes = self.panes if self.split else [self.pane]
@@ -1528,6 +1586,7 @@ class App:
                 mtop = sel
             if sel >= mtop + vis:
                 mtop = sel - vis + 1
+            mtop = min(mtop, len(rows) - vis)       # the window may have become taller
             h = vis + 2
             x = min(a, max(0, W - w - 2))
             y = 1
@@ -1579,7 +1638,7 @@ class App:
                 return self.execute(items[sel][2])
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 click = bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED | curses.BUTTON1_RELEASED)
@@ -1721,11 +1780,13 @@ class App:
 
     def cmd_save_all(self):
         n = 0
+        cur = self.doc
         for d in self.docs:
             if d.buf.modified:
                 self.show_doc(d)
                 if self.save_doc(d):
                     n += 1
+        self.show_doc(cur)
         self.message(_("Files saved: %d") % n)
 
     def _choose_encoding(self, title, current):
@@ -1800,8 +1861,10 @@ class App:
                 return
             mode = r
         try:
+            # before the old file is emptied: is there anything that cannot be written?
+            text.encode(self.doc.buf.encoding, encodings.errors_for(self.doc.buf.encoding))
             with open(path, mode, encoding=self.doc.buf.encoding, newline="",
-                      errors="surrogateescape") as f:
+                      errors=encodings.errors_for(self.doc.buf.encoding)) as f:
                 f.write(text.replace("\n", self.doc.buf.eol))
             self.message(_("Block written to %s") % os.path.basename(path))
         except (OSError, UnicodeEncodeError) as e:
@@ -1858,6 +1921,7 @@ class App:
             text, col = self._unit_text(d), False
         else:
             text, col = d.sel_text()
+            self._note_part(d)
         self._set_clip(text, col)
         self.message(_("Copied: %d chars") % len(text))
 
@@ -1869,6 +1933,7 @@ class App:
             d.delete_line(trash=False)
             return
         text, col = d.sel_text()
+        self._note_part(d)
         self._set_clip(text, col)
         d._begin("edit")
         d.delete_sel(trash=False)
@@ -1877,8 +1942,12 @@ class App:
     def _unit_text(self, d):
         """The current line, or the whole section if it is a folded heading."""
         text = "\n".join(d.lines[d.r:d.unit_end(d.r) + 1]) + "\n"
-        self.clip_lines = text
+        self.clip_lines, self.clip_part = text, None
         return text
+
+    def _note_part(self, d):
+        """The end of a line with its line break is not a whole line, see cmd_paste."""
+        self.clip_part = d.sel_text()[0] if d.sel_range()[0][1] else None
 
     def _set_clip(self, text, col):
         self.clip = (text, col)
@@ -1924,7 +1993,7 @@ class App:
             self.message(_("Clipboard is empty"))
             return
         if not col and text.endswith("\n") and not self.doc.has_sel() and \
-                (text.count("\n") == 1 or text == self.clip_lines):
+                (text == self.clip_lines or text.count("\n") == 1 and text != self.clip_part):
             self._paste_lines(text)
             return
         if col and self.doc.buf.filter is not None:
@@ -2016,7 +2085,7 @@ class App:
                 sel = (sel + cols) % len(chars)
             elif k == "Mouse":
                 try:
-                    _id, mx, my, _z, bs = curses.getmouse()
+                    _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
                 r = my - y - 1
@@ -2072,7 +2141,8 @@ class App:
             return
         res = self.doc.find(pat, backward)
         if not res:
-            self.message(_("Not found: %s") % self.search["query"], error=True)
+            # a macro that goes on without its match would edit the wrong place
+            self._stop_macro(_("Not found: %s") % self.search["query"])
         elif res == "wrapped":
             self.message(_("Search wrapped from the %s") % (_("end") if backward else _("beginning")))
 
@@ -2112,11 +2182,14 @@ class App:
             self.message(_("Replaced: %d") % n)
             return
         count = 0
+        area = _Area(d) if in_sel else None
         d.clear_sel()
+        if area:
+            d.set_cursor(*area.start)
         start = d.cursor
         wrapped = False
         while True:
-            res = d.find(pat, False)
+            res = self._next_match(pat, area)
             if not res:
                 break
             if res == "wrapped":
@@ -2133,36 +2206,55 @@ class App:
                 break
             if ans == "a":
                 d.buf.close_group()
-                count += self._replace_rest(pat, repl, regex, start, wrapped)
+                count += self._replace_rest(pat, repl, regex, start, wrapped, area)
                 break
             if ans == "y":
                 d._begin("edit")
-                start = self._replace_one(pat, repl, regex, start)
+                start = self._replace_one(pat, repl, regex, start, area)
                 d._end()
                 count += 1
         d.clear_sel()
         self.message(_("Replaced: %d") % count)
 
-    def _replace_one(self, pat, repl, regex, start):
-        """Replace the selected match. Return where the search started, which moves
-        when text before it on the same line gets longer or shorter."""
-        d = self.doc
-        r, c = d.sel_range()[0]
-        grown = d.replace_match(pat, repl, regex)
-        if start[0] == r and c < start[1]:
-            return r, start[1] + grown
-        return start
+    def _next_match(self, pat, area):
+        """Find the next match, only inside the block if there is one."""
+        while True:
+            res = self.doc.find(pat, False)
+            if not area or not res:
+                return res
+            where = area.where(*self.doc.sel_range()) if res != "wrapped" else "after"
+            if where == "inside":
+                return res
+            if where == "after":
+                return False
+            if where != "right":        # it started to the left of the block: look again from its edge
+                self.doc.clear_sel()
+                self.doc.set_cursor(*where)
 
-    def _replace_rest(self, pat, repl, regex, start, wrapped):
+    def _replace_one(self, pat, repl, regex, start, area=None):
+        """Replace the selected match. Return where the search started, which moves
+        when the text before it gets longer or shorter."""
+        d = self.doc
+        first = d.sel_range()[0]
+        old, new = d.replace_match(pat, repl, regex)
+        if area:
+            area.replaced(old, new)
+        if start <= first:
+            return start
+        if start[0] == old[0]:
+            return new[0], new[1] + max(0, start[1] - old[1])
+        return start[0] + new[0] - old[0], start[1]
+
+    def _replace_rest(self, pat, repl, regex, start, wrapped, area=None):
         """Replace the selected match and all that follow, around the end of the text
         up to the place where the search started. All of it is one undo step."""
         d = self.doc
         n = 0
         d._begin("edit")
         while True:
-            start = self._replace_one(pat, repl, regex, start)
+            start = self._replace_one(pat, repl, regex, start, area)
             n += 1
-            res = d.find(pat, False)
+            res = self._next_match(pat, area)
             if not res or (res == "wrapped" and wrapped):
                 break
             wrapped = wrapped or res == "wrapped"
@@ -2472,11 +2564,10 @@ class App:
             if not doc.buf.modified or getattr(doc, "_autosaved", None) == version:
                 continue
             try:
-                os.makedirs(d, exist_ok=True)
+                os.makedirs(d, mode=0o700, exist_ok=True)
                 base = os.path.join(d, self._autosave_id(doc))
-                with open(base + ".txt.tmp", "w", encoding="utf-8", newline="",
-                          errors="surrogateescape") as f:
-                    f.write(doc.buf.text())
+                # the text may be private: other users must not be able to read the copy
+                write_private(base + ".txt.tmp", doc.buf.text().encode("utf-8", "surrogateescape"))
                 os.replace(base + ".txt.tmp", base + ".txt")
                 with open(base + ".json", "w", encoding="utf-8") as f:
                     json.dump({"path": doc.buf.path and os.path.abspath(doc.buf.path),
@@ -2512,10 +2603,7 @@ class App:
         if self.ui.confirm(_("Recovery"), _("An unsaved copy of \"%s\" from %s was found.\nRestore it?")
                            % (doc.buf.name, time.strftime("%d.%m.%Y %H:%M", time.localtime(when))),
                            cancel=False):
-            doc._begin("edit")
-            doc.buf.replace(0, 0, len(doc.lines) - 1, len(doc.lines[-1]), text)
-            doc._end()
-            doc.set_cursor(doc.r, doc.c)
+            doc.set_text(text)
             self.message(_("Restored unsaved changes (Ctrl+Z to undo)"))
         else:
             self._drop_autosave(doc)
@@ -2575,7 +2663,8 @@ class App:
     @staticmethod
     def _changed_on_disk(buf):
         try:
-            return buf.mtime is not None and os.stat(buf.path).st_mtime != buf.mtime
+            # mtime is None: the file did not exist when it was opened here, now it does
+            return os.stat(buf.path).st_mtime != buf.mtime
         except OSError:
             return False
 
@@ -2616,18 +2705,13 @@ class App:
             tmp.load(b.path, b.encoding)
         except (OSError, LookupError):
             return False
-        pos = d.cursor
         d.clear_sel()
-        if tmp.lines != b.lines:
-            b.filter = b.folds = None
-            d._begin("edit")
-            b.replace(0, 0, len(b.lines) - 1, len(b.lines[-1]), tmp.text())
-            d._end()
-        b.eol = tmp.eol
+        d.set_text(tmp.text())
+        b.eol, b.big_endian = tmp.eol, tmp.big_endian
         b.close_group()
         b.saved_id = b.state_id
         b.mtime = tmp.mtime
-        d.set_cursor(*pos)
+        b.readonly = tmp.readonly
         return True
 
     # ================================================================ bookmarks
@@ -2708,6 +2792,10 @@ class App:
             return
         self.keys.play(keys * times)
 
+    def _stop_macro(self, text):
+        self.keys.stop()
+        self.message(text, error=True)
+
     def cmd_macro_play_n(self):
         n = self._ask_int(_("Play macro"), _("How many times?"), 10, 1, 100000)
         if n:
@@ -2773,6 +2861,8 @@ class App:
     def _reload_keys(self):
         self.bind = dict(BIND)
         bad = []
+        if self._broken("keys.json"):
+            return
         for k, v in config.load_keys().items():
             if hasattr(self, "cmd_" + v):
                 self.bind[k] = v
@@ -2783,13 +2873,28 @@ class App:
         else:
             self.message(_("Key bindings applied"))
 
+    def _broken(self, name):
+        """Say so if a settings file cannot be read, instead of quietly ignoring it."""
+        e = config.problem(name)
+        if e:
+            self.ui.message(_("Error"), _("There is a mistake in the file, it was not applied:\n%s") % e, error=True)
+        return bool(e)
+
     def cmd_settings_file(self):
-        self._save_cfg()
+        if not config.problem("config.json"):
+            self._save_cfg()
         self.open_path(config.config_path())
 
     def _reload_config(self):
+        if self._broken("config.json"):
+            return
         new = config.load_config()
+        langs = self.cfg["spell_languages"]
         self.cfg.update(new)
+        if self.cfg["spell_languages"] != langs:
+            self.speller = None
+        if self.cfg["spell_check"]:
+            self._start_speller()
         for k in ("tab_width", "expand_tabs", "auto_indent", "right_margin", "auto_wrap"):
             setattr(self.settings, k, self.cfg[k])
         self._apply_features()
@@ -2818,6 +2923,7 @@ class App:
         i = self.ui.choose(_("Syntax"), items, cur)
         if i is not None:
             self.doc.lang = langs[i]
+            self.doc.prose = langs[i] is None
 
     def cmd_toggle_session(self):
         self._toggle_cfg("restore_session")
@@ -2879,16 +2985,16 @@ class App:
             d.colsel = False
             d.set_cursor(r, b)
             self.follow = True
-            self.draw()
             self.message(_("Looking for suggestions..."))
+            self.draw()
             sugg = sp.suggest(word)
             items = sugg + ["", _("Skip"), _("Ignore all"), _("Add to dictionary"), _("Edit by hand"), _("Stop")]
             self.msg = None
             i = self.ui.choose(_("Not in dictionary: %s") % word, items)
-            if i is None or items[i] == _("Stop"):
+            if i is None or i == len(items) - 1:
                 return
             choice = items[i]
-            if i < len(sugg):
+            if i < len(sugg):           # by number: a suggestion may read "Stop" or "Skip" too
                 d._begin("edit")
                 d.buf.replace(r, a, r, b, choice)
                 d._end()
@@ -3001,7 +3107,8 @@ class App:
 
     # ================================================================ 0.4: forgotten conveniences
     def _autocorrect_on(self, d):
-        return (self.cfg["autocorrect"] and d.lang is None and not self.draw_mode
+        prose = syntax.is_prose(d.buf.path) if d.prose is None else d.prose
+        return (self.cfg["autocorrect"] and d.lang is None and prose and not self.draw_mode
                 and not d.colsel)
 
     def cmd_toggle_autocorrect(self):
@@ -3476,6 +3583,36 @@ class App:
         if self._autocorrect_on(d) and not d.has_sel():
             self.autocorrect.fix_word(d, d.c)
         d.newline()
+
+
+class _Area:
+    """The block that "Ask each" replaces in; it moves and grows with the replacements."""
+
+    def __init__(self, d):
+        self.spans = d.sel_spans()
+        self.last = max(self.spans)
+        r = min(self.spans)
+        self.start = r, self.spans[r][0]
+        self.down = 0               # lines added so far
+        self.line, self.right = None, 0     # how far the rest of this line has moved
+
+    def where(self, a, b):
+        """Is the match a..b "inside" the block, "after" it or to the "right" of it on the same
+        line? If it starts to the left, return the place where the block starts there."""
+        r = a[0] - self.down
+        if r > self.last:
+            return "after"
+        dx = self.right if r == self.line else 0
+        c1, c2 = self.spans[r]
+        if a[1] < c1 + dx:
+            return a[0], c1 + dx
+        return "inside" if b[1] <= c2 + dx else "right"
+
+    def replaced(self, old, new):
+        r = old[0] - self.down
+        self.right = (self.right if r == self.line else 0) + new[1] - old[1]
+        self.line = r
+        self.down += new[0] - old[0]
 
 
 RING_SIZE = 20

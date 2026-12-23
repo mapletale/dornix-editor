@@ -6,8 +6,9 @@ import re
 from difflib import SequenceMatcher
 
 from .i18n import _
+from .keys import BUTTON5, read_mouse
 from .textutil import cells_from, col_to_x, display_width, wrap_points
-from .ui import clip_left, hot_match, _BUTTON5
+from .ui import clip_left, hot_match
 
 SAME, CHANGED, LEFT, RIGHT = "=", "|", "<", ">"
 SMALL = 4000000         # lines x lines that difflib may compare exactly
@@ -218,12 +219,12 @@ class CompareView:
                     self._scroll(1 - self.body)
                 elif k == "Mouse":
                     try:
-                        _id, mx, _my, _z, bs = curses.getmouse()
+                        _id, mx, _my, _z, bs = read_mouse()
                     except curses.error:
                         continue
                     if bs & curses.BUTTON4_PRESSED:
                         self._scroll(-3)
-                    elif bs & _BUTTON5:
+                    elif bs & BUTTON5:
                         self._scroll(3)
                     elif bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
                         self.side = int(mx > ui.size()[1] // 2)

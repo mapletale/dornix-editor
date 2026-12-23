@@ -21,6 +21,16 @@ _CONST = {"pi": math.pi, "e": math.e, "π": math.pi}
 
 MAX_EXPR = 500          # longest expression, characters
 MAX_BITS = 13000        # largest whole number, about 3900 digits
+PERCENT = "_p"          # how normalize() writes the percent sign for the parser
+
+
+def _round(x, n=0):
+    if abs(n) > 400:        # round(5, -10**9) would build a number with a billion digits
+        raise ValueError("too many digits")
+    return round(x, n) if n else round(x)
+
+
+_FUNCS["round"] = _round
 
 
 class CalcError(ValueError):
@@ -33,12 +43,44 @@ def normalize(expr):
     s = (s.replace("×", "*").replace("·", "*").replace("÷", "/").replace("−", "-")
           .replace("–", "-").replace("^", "**").replace("\u00a0", " ").replace("\u202f", " "))
     s = re.sub(r"(?<=\d) (?=\d{3}\b)", "", s)          # 1 000 000
+    s = re.sub(r"(?<![\w.,])0+(?=\d)", "", s)           # 007
     comma = False
     if "." not in s and re.search(r"\d,\d", s) and not re.search(r"[a-z]\(", s):
         s = re.sub(r"(?<=\d),(?=\d)", ".", s)
         comma = True
-    s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", s)  # 15% -> 0.15
-    return s, comma
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*%", PERCENT + r"(\1)", s)     # 15% -> _p(15)
+    return _percent_of_brackets(s), comma
+
+
+def _percent_of_brackets(s):
+    """(5+5)% -> _p((5+5)), sqrt(4)% -> _p(sqrt(4))"""
+    while True:
+        m = re.search(r"\)\s*%", s)
+        if not m:
+            return s
+        depth, i = 0, m.start()
+        while i >= 0:
+            depth += {")": 1, "(": -1}.get(s[i], 0)
+            if not depth:
+                break
+            i -= 1
+        else:
+            return s                    # no opening bracket: an error for the parser
+        while i and (s[i - 1].isalnum() or s[i - 1] == "_"):
+            i -= 1
+        s = "%s%s(%s)%s" % (s[:i], PERCENT, s[i:m.start() + 1], s[m.end():])
+
+
+def _is_call(node, name):
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name \
+        and len(node.args) == 1 and not node.keywords
+
+
+def _only_percents(node):
+    """10% or 10% + 5%"""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+        return _only_percents(node.left) and _only_percents(node.right)
+    return _is_call(node, PERCENT)
 
 
 def _ev(node):
@@ -48,15 +90,21 @@ def _ev(node):
             and not isinstance(node.value, bool):
         return node.value
     if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
+        if (isinstance(node.op, (ast.Add, ast.Sub)) and _is_call(node.right, PERCENT)
+                and not _only_percents(node.left)):
+            a = _ev(node.left)          # 200 + 10% is 220, as on any pocket calculator
+            return _BIN[type(node.op)](a, a * _ev(node.right.args[0]) / 100)
         a, b = _ev(node.left), _ev(node.right)
-        if isinstance(node.op, ast.Pow) and (abs(b) > 10000 or isinstance(a, int)
-                                             and a.bit_length() * abs(b) > MAX_BITS):
+        if (isinstance(node.op, ast.Pow) and isinstance(a, int) and isinstance(b, int) and abs(a) > 1
+                and a.bit_length() * abs(b) > MAX_BITS):
             raise CalcError("too big")
         return _BIN[type(node.op)](a, b)
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UN:
         return _UN[type(node.op)](_ev(node.operand))
     if isinstance(node, ast.Name) and node.id.lower() in _CONST:
         return _CONST[node.id.lower()]
+    if _is_call(node, PERCENT):
+        return _ev(node.args[0]) / 100
     if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             and node.func.id.lower() in _FUNCS and not node.keywords):
         return _FUNCS[node.func.id.lower()](*[_ev(a) for a in node.args])
@@ -75,7 +123,7 @@ def evaluate(expr):
         v = _ev(tree)
     except CalcError:
         raise
-    except (SyntaxError, TypeError, ValueError, ZeroDivisionError, OverflowError) as e:
+    except (SyntaxError, TypeError, ValueError, ArithmeticError, MemoryError, RecursionError) as e:
         raise CalcError(str(e)) from None
     if isinstance(v, complex):
         raise CalcError("complex")

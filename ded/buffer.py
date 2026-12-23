@@ -1,5 +1,6 @@
 """Text buffer: lines, edits with undo/redo, loading and saving."""
 
+import codecs
 import errno
 import os
 import tempfile
@@ -16,7 +17,7 @@ NO_REPLACE = {errno.EACCES, errno.EPERM, errno.EBUSY, errno.EXDEV, errno.EROFS}
 
 
 class Group:
-    __slots__ = ("id", "kind", "ops", "before", "after", "closed", "time")
+    __slots__ = ("id", "kind", "ops", "before", "after", "closed", "time", "marks0", "marks1")
 
     def __init__(self, gid, kind, before):
         self.id = gid
@@ -26,6 +27,7 @@ class Group:
         self.after = before
         self.closed = False
         self.time = time.monotonic()
+        self.marks0 = self.marks1 = None    # bookmarks before and after
 
 
 class Buffer:
@@ -44,6 +46,8 @@ class Buffer:
         self._oldest_id = 0     # state before the first group still in the undo history
         self.mtime = None
         self.marks = set()      # bookmarks (line numbers)
+        self._marks0 = frozenset()
+        self.big_endian = False # UTF-16 with the high byte first
         self.mixed_eol = False  # the file had mixed line endings
         self.spots = []         # places of the latest edits [line, column] (Shift+F5)
         self.edits = 0          # edit counter
@@ -78,10 +82,12 @@ class Buffer:
             g.closed = True
         self._cur = None
         self._pending = (kind, cursor)
+        self._marks0 = frozenset(self.marks)
 
     def end(self, cursor):
         if self._cur is not None:
             self._cur.after = cursor
+            self._cur.marks1 = frozenset(self.marks)
             self._cur.time = time.monotonic()
 
     def close_group(self):
@@ -93,6 +99,7 @@ class Buffer:
         if self._cur is None:
             kind, cursor = self._pending
             g = Group(self._next_id, kind, cursor)
+            g.marks0 = self._marks0
             self._next_id += 1
             self.undo_stack.append(g)
             if len(self.undo_stack) > UNDO_LIMIT:
@@ -107,12 +114,15 @@ class Buffer:
         if not self.undo_stack:
             return None
         g = self.undo_stack.pop()
+        exact = self.marks == g.marks1      # not if bookmarks were changed since
         for kind, r, c, text in reversed(g.ops):
             if kind == "i":
                 r2, c2 = self._end_pos(r, c, text)
                 self._delete(r, c, r2, c2)
             else:
                 self._insert(r, c, text)
+        if exact:
+            self.marks = set(g.marks0)
         self.redo_stack.append(g)
         return g.before
 
@@ -121,12 +131,15 @@ class Buffer:
         if not self.redo_stack:
             return None
         g = self.redo_stack.pop()
+        exact = self.marks == g.marks0
         for kind, r, c, text in g.ops:
             if kind == "i":
                 self._insert(r, c, text)
             else:
                 r2, c2 = self._end_pos(r, c, text)
                 self._delete(r, c, r2, c2)
+        if exact and g.marks1 is not None:
+            self.marks = set(g.marks1)
         g.closed = True
         self.undo_stack.append(g)
         return g.after
@@ -264,6 +277,7 @@ class Buffer:
             text = text.replace("\r\n", "\n").replace("\r", "\n")
         self.path = path
         self.encoding = codec
+        self.big_endian = data.startswith(codecs.BOM_UTF16_BE)
         self.set_text(text)
         self.readonly = not os.access(path, os.W_OK)
         try:
@@ -274,7 +288,11 @@ class Buffer:
     def encode(self, codec=None):
         """Encode the text; raises UnicodeEncodeError."""
         # bytes that could not be decoded are written back as they were
-        return self.eol.join(self.lines).encode(codec or self.encoding, "surrogateescape")
+        codec = codec or self.encoding
+        text, errors = self.eol.join(self.lines), encodings.errors_for(codec)
+        if codec == "utf-16" and self.big_endian:
+            return codecs.BOM_UTF16_BE + text.encode("utf-16-be", errors)
+        return text.encode(codec, errors)
 
     def save(self, path=None, backup=False):
         path = path or self.path
@@ -286,8 +304,9 @@ class Buffer:
             old = None
         if old is not None and backup:
             try:
-                with open(real, "rb") as src, open(real + "~", "wb") as dst:
-                    dst.write(src.read())
+                with open(real, "rb") as src:
+                    # a copy of a private file must be private too
+                    write_private(real + "~", src.read(), old.st_mode & 0o777)
             except OSError:
                 pass
         if not self._replace_file(real, data, old):
@@ -346,6 +365,19 @@ class Buffer:
             f.truncate()
             f.flush()
             os.fsync(f.fileno())
+
+
+def write_private(path, data, mode=0o600):
+    """Write a file that is never readable by more people than mode allows."""
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    if mode != 0o600:
+        os.chmod(path, mode)
 
 
 def _keep_owner(path, old):

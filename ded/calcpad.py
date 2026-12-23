@@ -5,6 +5,7 @@ import re
 
 from . import calc, clipboard
 from .i18n import _
+from .keys import read_mouse
 from .ui import clip_left
 
 KEYS = [["C", "←", "%", "/"],
@@ -50,6 +51,8 @@ class Calculator:
         else:
             if self.done and key in OPERATORS:
                 self._continue()
+                if key == "^" and self.expr.startswith("-"):
+                    self.expr = "(%s)" % self.expr      # the answer is squared with its sign
             elif self.done:
                 self.expr, self.done = "", False
             if key in ".,":
@@ -186,7 +189,7 @@ class CalcPad:
 
     def _clicked(self):
         try:
-            _id, mx, my, _z, bs = curses.getmouse()
+            _id, mx, my, _z, bs = read_mouse()
         except curses.error:
             return None
         if bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED | curses.BUTTON1_DOUBLE_CLICKED):

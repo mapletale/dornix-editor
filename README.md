@@ -36,6 +36,7 @@ ded a.txt b.txt          # several windows
 ded report.txt +120      # jump straight to line 120 (or report.txt:120)
 ded -e cp866 old.txt     # force an encoding
 ded -d old.txt new.txt   # compare two files side by side
+ded docs                 # choose a file in a folder
 ```
 
 Requires Python 3.8+. On Windows, `windows-curses` is installed automatically.
@@ -80,7 +81,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Formatting**: fill a paragraph to the right margin (F9) or justify it (Shift+F9), align
   lines left/center/right/justified, auto wrap while typing, auto indent.
 - **Find and replace**: case sensitivity, whole words, regular expressions, backwards, replace
-  with confirmation or all at once, search history.
+  with confirmation or all at once, search history. With several lines selected, only the block is changed.
 - **Windows**: any number of files (Alt+1…9, F6, list with Alt+0), split screen (Ctrl+\\).
 - **Undo/redo** without limits within a session, undo by words.
 - **Mouse**: place the cursor, drag to select, double-click a word, wheel, click the menu.
@@ -96,9 +97,10 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Syntax highlighting**: Python, C/C++/C#/Java/JS/TS/Go/Rust/PHP, Shell, JSON, YAML,
   INI/TOML, Markdown, HTML/XML, SQL, chosen by extension or the `#!` first line.
 - **Soft wrap to the window width** (Alt+Z): long paragraphs are visible in full; the file itself does not change.
-- **Macros**: Alt+M starts/stops recording, Alt+P plays it back (or N times from the menu).
+- **Macros**: Alt+M starts/stops recording, Alt+P plays it back (or N times from the menu). A macro stops
+  when its search finds nothing, or when you press Esc.
 - **Bookmarks**: Ctrl+F2 sets/removes one, Alt+PgDn/Alt+PgUp jumps between them, plus a bookmark
-  list across all windows. Bookmarks are remembered with the file.
+  list across all windows. Bookmarks move with their lines and are remembered with the file.
 - **Find in all windows** with a list of results.
 - **Export** to HTML, RTF, DOCX, PDF (PDF needs LibreOffice) and **printing** (Ctrl+P, via CUPS).
 - **Session and autosave**: started without arguments, ded reopens the files of the last session;
@@ -111,7 +113,8 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **AutoCorrect while typing**, as in Word: `--` and ` - ` become a dash, quotes become “curly”
   (or «guillemets» in Russian text), common typos are fixed (teh → the),
   and sentences start with a capital letter. Ctrl+Z right after a correction undoes it.
-  Works only in plain text (not in code); edit your own list in Format → AutoCorrect dictionary.
+  Works only in text for people (new documents, `.txt`, files without an extension), not in code or settings
+  files; View → Syntax language → Plain text turns it on for any other file. Edit your own list in Format → AutoCorrect dictionary.
 - **Date and time** with F5; a file that starts with `.LOG` gets a timestamp appended every time
   it is opened, a diary just like in Windows Notepad.
 - **Back to last edit** (Shift+F5, as in Word): the editor remembers where you made recent changes.
@@ -120,6 +123,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Calculator** (Alt+= or Ctrl+F9): type `12*3+4 =` and press Alt+=; the answer goes after the "=",
   or select an expression. **Add up numbers in block** (Tools): select a column of numbers
   (Alt+Shift+arrows) to get the sum, average, minimum and maximum; the total can be inserted below the column.
+  Percent works as on a pocket calculator: `200+10%` is 220.
   Without an expression Alt+= opens a calculator window with buttons for the mouse and the keyboard.
 - **Word completion** (Alt+/, Alt+→ or Ctrl+Space): words from open documents; press again for the next match.
 - **Invisible characters** (Ctrl+F8 or View → Show invisible characters), like ¶ in Word: `·` space,

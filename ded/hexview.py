@@ -1,9 +1,11 @@
 """Hex view of files (like F3 in Norton/Far). Read only."""
 
+import codecs
 import os
 import re
 
 from .i18n import _
+from .textutil import latin_key
 
 
 class Source:
@@ -89,6 +91,9 @@ def is_binary(path, probe=8192):
             head = f.read(probe)
     except OSError:
         return False
+    if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = head[:len(head) // 2 * 2].decode("utf-16", "ignore")
+        return "\0" in text             # zero bytes are normal in UTF-16, zero characters are not
     return b"\0" in head
 
 
@@ -115,7 +120,7 @@ class HexView:
                 last = max(0, (self.src.size - 1) // bw * bw - (rows - 1) * bw)
                 self.top = max(0, min(self.top, last))
                 self.draw(H, W, bw, rows)
-                k = ui.read_key()
+                k = latin_key(ui.read_key())
                 if k in ("Esc", "F3", "F10", "q", "Q", "F4"):
                     return
                 if k == "Up":
@@ -146,13 +151,14 @@ class HexView:
                     self._find((self.hl[0] + 1) if self.hl else self.top, bw)
                 elif k == "Mouse":
                     import curses
+                    from .keys import BUTTON5, read_mouse
                     try:
-                        _id, _mx, _my, _z, bs = curses.getmouse()
+                        _id, _mx, _my, _z, bs = read_mouse()
                     except curses.error:
                         continue
                     if bs & curses.BUTTON4_PRESSED:
                         self.top -= bw * 3
-                    elif bs & getattr(curses, "BUTTON5_PRESSED", 0x200000):
+                    elif bs & BUTTON5:
                         self.top += bw * 3
         finally:
             self.src.close()
