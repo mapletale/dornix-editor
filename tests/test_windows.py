@@ -192,3 +192,18 @@ def test_windows_invisible_characters(wterm, tmp_path):
     t.wait_for("a\u00b0b\u2666c\u2192")
     t.wait_for("end\u00b6")
     t.close()
+
+
+def test_windows_password(wterm, tmp_path):
+    from ded import crypt
+    if not crypt.available():
+        pytest.skip("the cryptography library is not installed")
+    f = tmp_path / "p.txt"
+    f.write_bytes(crypt.Lock("пароль 1").seal("Секрет".encode("utf-8")))
+    t = wterm(f)
+    t.wait_for("Password")
+    t.keys("пароль 1", "\r")
+    t.wait_for("Секрет")
+    t.keys("\x1b[F", " два", "\x13")              # End, text, Ctrl+S
+    t.wait_for("Saved with a password")
+    assert crypt.unlock(f.read_bytes(), "пароль 1")[0].decode("utf-8") == "Секрет два"

@@ -7,7 +7,8 @@ A fast text editor for the terminal: an F10 menu, a function key bar, stream and
 rectangular blocks, box drawing with line-art characters, paragraph formatting,
 spell checking, syntax highlighting, macros, bookmarks, multiple windows and proper
 Cyrillic and Unicode support in any encoding.
-Written in Python (curses); the only dependency is spylls (Hunspell in pure Python).
+Written in Python (curses). Dependencies: spylls (Hunspell in pure Python) and cryptography
+(only for password-protected files).
 
 ## Installation
 
@@ -37,6 +38,7 @@ ded report.txt +120      # jump straight to line 120 (or report.txt:120)
 ded -e cp866 old.txt     # force an encoding
 ded -d old.txt new.txt   # compare two files side by side
 ded docs                 # choose a file in a folder
+ded --check diary.txt    # check that an encrypted file can be read in full
 ```
 
 Requires Python 3.8+. On Windows, `windows-curses` is installed automatically.
@@ -148,6 +150,8 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Journal of files** (File → Journal of files): what you saved, day by day, with the time of the first and
   last save. Enter opens the file again where you left it; type `22.12` or part of a name to filter.
   It is **off by default**: turn it on in Tools → Switch features on and off. See [Privacy](#privacy).
+- **Password-protected files** (File → Encrypt with password): only encrypted data is on the disk, ded asks
+  for the password when it opens the file and F2 saves it encrypted again. See [Encrypted files](#encrypted-files).
 - **Switch off what you do not need**: Tools → Switch features on and off. A feature that is off
   disappears from the menus and frees its keys.
 - **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
@@ -195,7 +199,7 @@ Stored in `~/.config/ded/config.json` (on Windows, `%APPDATA%\ded`) and changed 
 View and Format menus: language (`"language": "en" | "ru" | "fr"`), cursor shape (`"cursor"`),
 theme, line numbers, tab width, right margin, auto wrap, AutoCorrect (`"autocorrect"`),
 ruler (`"ruler"`), optional features (`"filter"`, `"folding"`, `"trash"`, `"compare"`,
-`"calc_buttons"`, `"journal"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
+`"calc_buttons"`, `"journal"`, `"encryption"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
 
 ## Privacy
 
@@ -211,6 +215,48 @@ stores the text.
   `journal_exclude` in the settings file, for example `"journal_exclude": ["~/private"]`.
 - Del in the journal deletes one day or everything. When you turn the journal off, ded asks whether to delete
   what was collected. Other ded windows that are already open keep their setting until they are restarted.
+
+## Encrypted files
+
+File → Encrypt with password protects one file. The name stays the same, and any encoding works.
+The same menu item changes or removes the password.
+
+**The format** is [age](https://age-encryption.org), an open standard: scrypt turns the password into a key,
+ChaCha20-Poly1305 encrypts the text and detects any change to it. You do not depend on ded to read your files:
+
+```sh
+age -d diary.txt         # the age or rage program asks for the password
+```
+
+ded also opens files made with `age -p`, including the text form (`age -p -a`). Files encrypted for a public
+key are not supported.
+
+**What is protected**: the file, its `file~` backup, the autosaved copy, and the copy written after a crash or
+when the terminal is closed. Searches and macros made while an encrypted file is open are not written to the disk.
+Before exporting, or writing a block to a file, ded warns that the new file will have no password.
+
+**What is not protected**:
+
+- A forgotten password cannot be restored. Choose one you will not lose; four or five random words are strong.
+- While the file is open, its text is in memory (and possibly in swap) and, when you copy it, in the clipboard.
+  Encryption does not help against a virus on a running computer.
+- When you encrypt an existing file, its old text may survive in backups, in cloud history, in snapshots or in
+  unused areas of the disk. ded offers to delete the copies it knows about. For real secrets, start with
+  a new file and set the password before typing.
+- File names, sizes and dates are visible, also in the list of recent files.
+
+**If something is wrong**: every save is decrypted and compared before it replaces the old file. If a file was
+damaged later, ded says so and offers the undamaged text at its start as a new document.
+`ded --check FILE...` checks files without opening the editor and returns 1 if any of them cannot be read, which is
+handy for backups. It prints one of these reasons: `password`, `damaged`, `format` (the header is damaged),
+`version` (a newer age format), `recipient` (encrypted for a key), `work` or `memory` (checking the password needs
+too much memory; 256 MB is normal), `library`. Help → About shows the version of the encryption library.
+
+**Updates**: the cost of guessing a password is written in each file. When a later version of ded raises it, old
+files still open and are strengthened the next time you save them.
+
+The encryption library is installed with ded on Linux (x86-64, ARM64), macOS and Windows (x86-64). On other systems ded
+works without encryption; `pipx inject ded cryptography` adds it where the library can be built.
 
 ## Development
 

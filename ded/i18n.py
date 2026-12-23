@@ -531,6 +531,75 @@ RU = {    '  [%d lines]': '  [строк: %d]',
         'В файле ошибка, он не применён:\n%s',
     'There is a mistake in %s, it is not used':
         'В файле %s ошибка, он не используется',
+    ' CRYPT ': ' ШИФР ',
+    '"%s" is encrypted on the disk.\nReplace it with text that anyone can read?':
+        'Файл «%s» на диске зашифрован.\nЗаменить его текстом, который может прочитать любой?',
+    '"%s" is no longer encrypted on the disk. F2 encrypts it again':
+        'Файл «%s» на диске больше не зашифрован. F2 зашифрует его снова',
+    '"%s" is protected by a password.': 'Файл «%s» защищён паролем.',
+    '&Encryption with a password': '&Шифрование с паролем',
+    '&Show the password': '&Показать пароль',
+    '--check needs a file': 'для --check нужен файл',
+    'A password this short can be guessed quickly.\nUse it anyway?':
+        'Такой короткий пароль можно быстро подобрать.\nВсё равно использовать его?',
+    'Change the password...': 'Сменить пароль...',
+    'Characters: %d': 'Символов: %d',
+    'Characters: %d, not only Latin': 'Символов: %d, не только латинские',
+    'Checking the password...': 'Проверяю пароль...',
+    'Encr&ypt with password...': '&Шифрование с паролем...',
+    'Encrypted file': 'Зашифрованный файл',
+    'Encrypting...': 'Шифрую...',
+    'Encryption': 'Шифрование',
+    'Encryption needs the "cryptography" library. Install it with\npipx inject ded cryptography\nor\npip install cryptography':
+        'Для шифрования нужна библиотека cryptography. Установите её:\npipx inject ded cryptography\nили\npip install cryptography',
+    'Encryption: %s': 'Шифрование: %s',
+    'New password': 'Новый пароль',
+    'Not enough memory to check the password: %d MB are needed.':
+        'Не хватает памяти для проверки пароля: нужно %d МБ.',
+    'Not opened: %s': 'Не открыт: %s',
+    'OK, %d bytes of text (%s)': 'В порядке, байт текста: %d (%s)',
+    'Old copies': 'Старые копии',
+    'Open the undamaged part as a new document? The file itself will not be changed.':
+        'Открыть уцелевшую часть как новый документ? Сам файл не изменится.',
+    'Password': 'Пароль',
+    'Password (%s), Enter - the same: ': 'Пароль (%s), Enter - тот же: ',
+    'Password (%s): ': 'Пароль (%s): ',
+    'Password:': 'Пароль:',
+    'Remove the password': 'Снять пароль',
+    'Remove the password...': 'Снять пароль...',
+    'Saved with a password: %s  (%d lines, %s)': 'Сохранён с паролем: %s  (строк: %d, %s)',
+    'The encrypted text could not be read back, the file was not written.':
+        'Зашифрованный текст не прошёл проверку, файл не записан.',
+    'The file asks for too much memory to check the password.':
+        'Файл требует слишком много памяти для проверки пароля.',
+    'The file is damaged or cut off. Undamaged text at its start: %d bytes.':
+        'Файл повреждён или обрезан. Уцелело от начала: %d байт.',
+    'The file is encrypted for a key, not with a password. ded cannot open it, use the age program.':
+        'Файл зашифрован ключом, а не паролем. ded его не откроет, используйте программу age.',
+    'The file is encrypted in a newer version of the age format. Update ded and try again.':
+        'Файл зашифрован в более новой версии формата age. Обновите ded и попробуйте снова.',
+    'The file is saved encrypted right away, and ded will ask for the password to open it.\nIf you forget the password, nobody can restore the text.':
+        'Файл сразу сохранится зашифрованным, при открытии ded спросит пароль.\nЕсли забыть пароль, текст не восстановит никто.',
+    'The file was not saved.': 'Файл не сохранён.',
+    'The file will be saved as text that anyone can read. Continue?':
+        'Файл сохранится как текст, который может прочитать любой. Продолжить?',
+    'The header of the encrypted file is damaged.': 'Заголовок зашифрованного файла повреждён.',
+    'The new file will not have a password. Continue?': 'Новый файл будет без пароля. Продолжить?',
+    'The password was not set': 'Пароль не установлен',
+    'The passwords are different': 'Пароли не совпадают',
+    'The passwords are different, type them again.': 'Пароли не совпали, введите их ещё раз.',
+    'The same again:': 'Ещё раз:',
+    'These copies do not need the new password:\n%s\nDelete them?':
+        'Эти копии читаются без нового пароля:\n%s\nУдалить их?',
+    'This is a part of %s, save it under a new name': 'Это часть файла %s, сохраните её под новым именем',
+    'Unsaved copy of %s': 'Несохранённая копия: %s',
+    'Wrong password.': 'Неверный пароль.',
+    'Wrong password. Check the keyboard layout and Caps Lock.':
+        'Неверный пароль. Проверьте раскладку и Caps Lock.',
+    'check encrypted files: ask for the password, read everything, change nothing':
+        'проверить зашифрованные файлы: спросить пароль, прочитать всё, ничего не менять',
+    'not available': 'недоступно',
+    'not encrypted': 'не зашифрован',
 }
 
 FR = {    '  [%d lines]': '  [%d lignes]',
@@ -1040,6 +1109,78 @@ FR = {    '  [%d lines]': '  [%d lignes]',
         "Il y a une erreur dans le fichier, il n'est pas appliqué :\n%s",
     'There is a mistake in %s, it is not used':
         "Il y a une erreur dans %s, il n'est pas utilisé",
+    ' CRYPT ': ' CHIFFRÉ ',
+    '"%s" is encrypted on the disk.\nReplace it with text that anyone can read?':
+        '« %s » est chiffré sur le disque.\nLe remplacer par un texte lisible par tous ?',
+    '"%s" is no longer encrypted on the disk. F2 encrypts it again':
+        "« %s » n'est plus chiffré sur le disque. F2 le chiffre à nouveau",
+    '"%s" is protected by a password.': '« %s » est protégé par un mot de passe.',
+    '&Encryption with a password': 'C&hiffrement par mot de passe',
+    '&Show the password': '&Afficher le mot de passe',
+    '--check needs a file': '--check demande un fichier',
+    'A password this short can be guessed quickly.\nUse it anyway?':
+        'Un mot de passe si court se devine vite.\nLe garder quand même ?',
+    'Change the password...': 'Changer le mot de passe...',
+    'Characters: %d': 'Caractères : %d',
+    'Characters: %d, not only Latin': 'Caractères : %d, pas seulement latins',
+    'Checking the password...': 'Vérification du mot de passe...',
+    'Encr&ypt with password...': 'Chiffrer &avec mot de passe...',
+    'Encrypted file': 'Fichier chiffré',
+    'Encrypting...': 'Chiffrement...',
+    'Encryption': 'Chiffrement',
+    'Encryption needs the "cryptography" library. Install it with\npipx inject ded cryptography\nor\npip install cryptography':
+        'Le chiffrement demande la bibliothèque cryptography. Installez-la :\npipx inject ded cryptography\nou\npip install cryptography',
+    'Encryption: %s': 'Chiffrement : %s',
+    'New password': 'Nouveau mot de passe',
+    'Not enough memory to check the password: %d MB are needed.':
+        'Mémoire insuffisante pour vérifier le mot de passe : il faut %d Mo.',
+    'Not opened: %s': 'Non ouvert : %s',
+    'OK, %d bytes of text (%s)': 'OK, %d octets de texte (%s)',
+    'Old copies': 'Anciennes copies',
+    'Open the undamaged part as a new document? The file itself will not be changed.':
+        'Ouvrir la partie intacte comme nouveau document ? Le fichier lui-même ne changera pas.',
+    'Password': 'Mot de passe',
+    'Password (%s), Enter - the same: ': 'Mot de passe (%s), Entrée - le même : ',
+    'Password (%s): ': 'Mot de passe (%s) : ',
+    'Password:': 'Mot de passe :',
+    'Remove the password': 'Retirer le mot de passe',
+    'Remove the password...': 'Retirer le mot de passe...',
+    'Saved with a password: %s  (%d lines, %s)': 'Enregistré avec mot de passe : %s  (%d lignes, %s)',
+    'The encrypted text could not be read back, the file was not written.':
+        "Le texte chiffré n'a pas pu être relu, le fichier n'a pas été écrit.",
+    'The file asks for too much memory to check the password.':
+        'Le fichier demande trop de mémoire pour vérifier le mot de passe.',
+    'The file is damaged or cut off. Undamaged text at its start: %d bytes.':
+        'Le fichier est abîmé ou tronqué. Texte intact au début : %d octets.',
+    'The file is encrypted for a key, not with a password. ded cannot open it, use the age program.':
+        "Le fichier est chiffré pour une clé, pas par mot de passe. ded ne peut pas l'ouvrir, utilisez le programme age.",
+    'The file is encrypted in a newer version of the age format. Update ded and try again.':
+        'Le fichier utilise une version plus récente du format age. Mettez ded à jour et réessayez.',
+    'The file is saved encrypted right away, and ded will ask for the password to open it.\nIf you forget the password, nobody can restore the text.':
+        "Le fichier est aussitôt enregistré chiffré, et ded demandera le mot de passe pour l'ouvrir.\nSi vous oubliez le mot de passe, personne ne pourra restaurer le texte.",
+    'The file was not saved.': "Le fichier n'a pas été enregistré.",
+    'The file will be saved as text that anyone can read. Continue?':
+        'Le fichier sera enregistré comme texte lisible par tous. Continuer ?',
+    'The header of the encrypted file is damaged.': "L'en-tête du fichier chiffré est abîmé.",
+    'The new file will not have a password. Continue?':
+        "Le nouveau fichier n'aura pas de mot de passe. Continuer ?",
+    'The password was not set': "Le mot de passe n'a pas été défini",
+    'The passwords are different': 'Les mots de passe diffèrent',
+    'The passwords are different, type them again.':
+        'Les mots de passe diffèrent, saisissez-les à nouveau.',
+    'The same again:': 'Encore une fois :',
+    'These copies do not need the new password:\n%s\nDelete them?':
+        'Ces copies se lisent sans le nouveau mot de passe :\n%s\nLes supprimer ?',
+    'This is a part of %s, save it under a new name':
+        "C'est une partie de %s, enregistrez-la sous un nouveau nom",
+    'Unsaved copy of %s': 'Copie non enregistrée de %s',
+    'Wrong password.': 'Mot de passe incorrect.',
+    'Wrong password. Check the keyboard layout and Caps Lock.':
+        'Mot de passe incorrect. Vérifiez la disposition du clavier et Verr. Maj.',
+    'check encrypted files: ask for the password, read everything, change nothing':
+        'vérifier des fichiers chiffrés : demander le mot de passe, tout lire, ne rien changer',
+    'not available': 'non disponible',
+    'not encrypted': 'non chiffré',
 }
 
 _TABLES = {"ru": RU, "fr": FR}

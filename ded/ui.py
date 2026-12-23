@@ -429,11 +429,15 @@ class UI:
         for i in range(h):
             self.put(y + i, x, "█" if pos <= i < pos + thumb else "░", a)
 
-    def form(self, title, fields, width=60, hint=None):
+    def form(self, title, fields, width=60, hint=None, text="", note=None):
         """Form with input fields and check boxes.
 
+        text: an explanation above the fields; note: a function that gets the current values
+        and returns a line to show below them.
+
         fields: list of dicts:
-          {"type": "edit", "name", "label", "value", "history": [..]}
+          {"type": "edit", "name", "label", "value", "history": [..],
+           "secret": name of the check box that shows the text}
           {"type": "check", "name", "label" (with &), "value": bool}
         Return a dict of values or None.
         """
@@ -444,19 +448,30 @@ class UI:
                 edits.append(f)
         focus = 0
         n = len(fields)
+
+        def values():
+            return {f["name"]: f["_w"].text if f["type"] == "edit" else f["value"] for f in fields}
+
         while True:
             H, W = self.size()
-            h = 2 + sum(2 if f["type"] == "edit" else 1 for f in fields) + 2
+            need = 2 + sum(2 if f["type"] == "edit" else 1 for f in fields) + 2 + (note is not None)
+            lines = [l for para in text.split("\n") for l in _wrap(para, max(10, min(width, W - 2) - 6)) or [""]] \
+                if text else []
+            del lines[max(0, H - need):]            # the fields matter more on a small screen
             self.background()
-            y, x, h, w = self.centered_box(h, width)
+            y, x, h, w = self.centered_box(need + len(lines), width)
             self.frame(y, x, h, w, title)
-            yy = y + 1
+            for i, l in enumerate(lines):
+                self.put(y + 1 + i, x + 3, l, self.pal["dialog"], w - 6)
+            yy = y + 1 + len(lines)
             cur = None
+            now = values()
             for i, f in enumerate(fields):
                 if f["type"] == "edit":
                     self.put(yy, x + 3, f["label"], self.pal["dialog"], w - 6)
                     yy += 1
                     a = self.pal["input_focus"] if i == focus else self.pal["input"]
+                    f["_w"].masked = "secret" in f and not now[f["secret"]]
                     c = f["_w"].draw(self, yy, x + 3, w - 6, a, i == focus)
                     if i == focus:
                         cur = c
@@ -470,6 +485,8 @@ class UI:
                     if i == focus:
                         cur = (yy, x + 4)
                     yy += 1
+            if note is not None:
+                self.put(yy, x + 3, note(now), self.pal["dialog"], w - 6)
             self.put(y + h - 2, x + 3, hint or _("Enter - OK   Esc - cancel   Tab - next field"), self.pal["dialog_hot"], w - 6)
             self.refresh(cur)
             k = self.read_key()
@@ -477,10 +494,7 @@ class UI:
             if k == "Esc":
                 return None
             if k == "Enter":
-                res = {}
-                for ff in fields:
-                    res[ff["name"]] = ff["_w"].text if ff["type"] == "edit" else ff["value"]
-                return res
+                return values()
             if k in ("Tab", "Down"):
                 focus = (focus + 1) % n
                 continue
@@ -712,6 +726,7 @@ class LineEdit:
         self.history = list(history or [])
         self.hidx = -1
         self.fresh = bool(text)   # the first keystroke replaces the text
+        self.masked = False       # a password: show stars
 
     def set(self, text):
         self.text = text
@@ -781,7 +796,8 @@ class LineEdit:
     def draw(self, ui, y, x, w, attr, focused):
         """Draw the field; return the cursor position."""
         ui.fill(y, x, w, attr)
-        cx = display_width(self.text[: self.pos])
+        text = "*" * len(self.text) if self.masked else self.text
+        cx = display_width(text[: self.pos])
         if cx - self.scroll >= w - 1:
             self.scroll = cx - w + 2
         if cx < self.scroll:
@@ -789,7 +805,7 @@ class LineEdit:
         # cut out the visible part
         out = []
         cur = 0
-        for ch in self.text:
+        for ch in text:
             cw = char_width(ch)
             if cur >= self.scroll and cur + cw - self.scroll <= w:
                 out.append(ch)

@@ -6,7 +6,7 @@ import os
 import tempfile
 import time
 
-from . import encodings
+from . import crypt, encodings
 from .i18n import _
 from .textutil import note_edit
 
@@ -53,6 +53,8 @@ class Buffer:
         self.edits = 0          # edit counter
         self.filter = None      # lineview.Filter while only some lines are shown
         self.folds = None       # lineview.Folds while there are folded sections
+        self.lock = None        # crypt.Lock: the file is saved encrypted with a password
+        self.disk_lock = None   # the lock of the file as it is on the disk now
 
     # ---------------------------------------------------------- state
     @property
@@ -253,9 +255,25 @@ class Buffer:
         self.saved_id = self._oldest_id = 0
 
     # ---------------------------------------------------------- files
-    def load(self, path, codec=None):
+    def load(self, path, codec=None, unlock=None):
+        """unlock(data) turns an encrypted file into (data, crypt.Lock) or raises CryptError;
+        without it the file is read as it is."""
         with open(path, "rb") as f:
             data = f.read()
+        lock = None
+        if unlock is not None and crypt.is_encrypted(data):
+            data, lock = unlock(data)
+        self.set_data(data, codec)
+        self.lock = self.disk_lock = lock
+        self.path = path
+        self.readonly = not os.access(path, os.W_OK)
+        try:
+            self.mtime = os.stat(path).st_mtime
+        except OSError:
+            self.mtime = None
+
+    def set_data(self, data, codec=None):
+        """Take the content of a file: find out its encoding and line endings."""
         text, codec = encodings.decode(data, codec)
         crlf = text.count("\r\n")
         lf = text.count("\n") - crlf
@@ -275,15 +293,9 @@ class Buffer:
         elif self.eol == "\r":
             self.mixed_eol = lf > 0 or crlf > 0
             text = text.replace("\r\n", "\n").replace("\r", "\n")
-        self.path = path
         self.encoding = codec
         self.big_endian = data.startswith(codecs.BOM_UTF16_BE)
         self.set_text(text)
-        self.readonly = not os.access(path, os.W_OK)
-        try:
-            self.mtime = os.stat(path).st_mtime
-        except OSError:
-            self.mtime = None
 
     def encode(self, codec=None):
         """Encode the text; raises UnicodeEncodeError."""
@@ -297,6 +309,10 @@ class Buffer:
     def save(self, path=None, backup=False):
         path = path or self.path
         data = self.encode()
+        if self.lock is not None:
+            data = self.lock.seal(data)
+            if path == self.path and self.disk_lock is not self.lock:
+                backup = False      # the old file is open text or has another password
         real = os.path.realpath(path)
         try:
             old = os.stat(real)
@@ -312,6 +328,7 @@ class Buffer:
         if not self._replace_file(real, data, old):
             self._overwrite_file(real, data)
         self.path = path
+        self.disk_lock = self.lock
         self.readonly = False
         self.close_group()
         self.saved_id = self.state_id
