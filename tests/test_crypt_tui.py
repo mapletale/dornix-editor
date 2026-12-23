@@ -19,6 +19,7 @@ if not crypt.available():
 
 term = test_tui.term        # the fixture
 PW = "секрет 12345"
+SLOW = 30           # seconds to wait after a password: checking it is slow on purpose
 TAB = "\t"
 
 
@@ -38,22 +39,22 @@ def test_protect_edit_and_reopen(term, tmp_path):
     t.wait_for("Characters: %d, not only Latin" % len(PW))     # all of it has arrived
     assert PW not in t.text() and "*" * len(PW) in t.text()
     t.keys(TAB, PW, ENTER)
-    t.wait_for("Delete them?")
+    t.wait_for("Delete them?", SLOW)
     t.keys("y")
-    t.wait_for("CRYPT")
+    t.wait_for("CRYPT", SLOW)
     assert not (tmp_path / "diary.txt~").exists()
     t.keys("More ", F2)
-    t.wait_for("Saved with a password")
+    t.wait_for("Saved with a password", SLOW)
     t.quit()
     assert crypt.unlock(f.read_bytes(), PW)[0] == b"More private words\n"
 
     t = term(f)
     t.wait_for("is protected by a password")
     t.keys("wrong", ENTER)
-    t.wait_for("Wrong password")
+    t.wait_for("Wrong password", SLOW)
     t.keys(PW, ENTER)
-    t.wait_for("More private words")
-    t.wait_for("CRYPT")
+    t.wait_for("More private words", SLOW)
+    t.wait_for("CRYPT", SLOW)
     t.quit()
     for p in tmp_path.rglob("*"):
         assert not p.is_file() or b"private words" not in p.read_bytes()
@@ -78,7 +79,7 @@ def test_closed_terminal_keeps_unsaved_text_encrypted(term, tmp_path):
     t = term(f)
     t.wait_for("Password")
     t.keys(PW, ENTER)
-    t.wait_for("CRYPT")
+    t.wait_for("CRYPT", SLOW)
     t.keys(HOME, "Unsaved ")
     t.wait_for("Unsaved text")
     os.close(t.fd)
@@ -89,11 +90,11 @@ def test_closed_terminal_keeps_unsaved_text_encrypted(term, tmp_path):
     t = term(f)
     t.wait_for("Password")
     t.keys(PW, ENTER)
-    t.wait_for("Restore it?")
+    t.wait_for("Restore it?", SLOW)
     t.keys("y")
     t.wait_for("Unsaved text")
     t.keys(F2)
-    t.wait_for("Saved with a password")
+    t.wait_for("Saved with a password", SLOW)
     t.quit()
 
 
