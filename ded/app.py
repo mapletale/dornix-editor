@@ -726,8 +726,9 @@ class App:
                 text = _("The passwords are different, type them again.") + "\n" + about
                 continue
             if len(pw) < 8 and not self.ui.confirm(
-                    _("New password"), _("A password this short can be guessed quickly.\nUse it anyway?"),
-                    default=1, cancel=False):
+                    _("Short password"), _("A password this short can be guessed quickly."),
+                    ((_("&Use it anyway"), True), (_("&Type another"), False)), cancel=False):
+                text = _("The file is not encrypted yet. Type a longer password.") + "\n" + about
                 continue
             break
         b.lock = crypt.Lock(pw, old.work if old else 0, old.armored if old else False)

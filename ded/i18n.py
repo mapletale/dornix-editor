@@ -540,8 +540,16 @@ RU = {    '  [%d lines]': '  [строк: %d]',
     '&Encryption with a password': '&Шифрование с паролем',
     '&Show the password': '&Показать пароль',
     '--check needs a file': 'для --check нужен файл',
-    'A password this short can be guessed quickly.\nUse it anyway?':
-        'Такой короткий пароль можно быстро подобрать.\nВсё равно использовать его?',
+    'A password this short can be guessed quickly.':
+        'Такой короткий пароль можно быстро подобрать.',
+    'Short password':
+        'Короткий пароль',
+    '&Use it anyway':
+        '&Всё равно использовать',
+    '&Type another':
+        'Ввести др&угой',
+    'The file is not encrypted yet. Type a longer password.':
+        'Файл ещё не зашифрован. Введите пароль подлиннее.',
     'Change the password...': 'Сменить пароль...',
     'Characters: %d': 'Символов: %d',
     'Characters: %d, not only Latin': 'Символов: %d, не только латинские',
@@ -1118,8 +1126,16 @@ FR = {    '  [%d lines]': '  [%d lignes]',
     '&Encryption with a password': 'C&hiffrement par mot de passe',
     '&Show the password': '&Afficher le mot de passe',
     '--check needs a file': '--check demande un fichier',
-    'A password this short can be guessed quickly.\nUse it anyway?':
-        'Un mot de passe si court se devine vite.\nLe garder quand même ?',
+    'A password this short can be guessed quickly.':
+        'Un mot de passe si court se devine vite.',
+    'Short password':
+        'Mot de passe court',
+    '&Use it anyway':
+        'Le &garder quand même',
+    '&Type another':
+        'En saisir un &autre',
+    'The file is not encrypted yet. Type a longer password.':
+        "Le fichier n'est pas encore chiffré. Saisissez un mot de passe plus long.",
     'Change the password...': 'Changer le mot de passe...',
     'Characters: %d': 'Caractères : %d',
     'Characters: %d, not only Latin': 'Caractères : %d, pas seulement latins',

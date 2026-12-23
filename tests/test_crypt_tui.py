@@ -113,3 +113,23 @@ def test_check_from_the_command_line(tmp_path):
     assert r.returncode == 0 and b"OK, 4 bytes" in r.stdout and b"not encrypted" in r.stdout
     r = check(good, bad)
     assert r.returncode == 1 and b"[damaged]" in r.stdout
+
+
+@pytest.mark.parametrize("lang,item,keep,change", [("en", "y", "[ Use it anyway ]", "[ Type another ]"),
+                                                   ("ru", "ш", "[ Всё равно использовать ]", "[ Ввести другой ]")])
+def test_short_password(term, tmp_path, lang, item, keep, change):
+    f = tmp_path / "a.txt"
+    f.write_text("text")
+    t = term(f, lang=lang)
+    t.keys(F10, item, "1234", TAB, "1234", ENTER)
+    t.wait_for(keep)
+    row = next(i for i, line in enumerate(t.screen.display) if change in line)
+    test_tui.click(t, row, t.screen.display[row].index(change) + 3)
+    t.wait_for({"en": "not encrypted yet", "ru": "ещё не зашифрован"}[lang])     # says why it asks again
+    assert f.read_text() == "text"
+    t.keys("1234", TAB, "1234", ENTER)
+    t.wait_for(keep)
+    t.keys(ENTER)                   # the button that is chosen already
+    t.wait_for({"en": "CRYPT", "ru": "ШИФР"}[lang], SLOW)
+    t.quit()
+    assert crypt.unlock(f.read_bytes(), "1234")[0] == b"text"
