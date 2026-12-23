@@ -1702,7 +1702,7 @@ class App:
     def _clear_journal(self, day):
         r = self.ui.confirm(_("Clear the journal"), _("What should be deleted from the journal?\n"
                                                       "The files themselves stay."),
-                            ((_("&Day %s") % ".".join(reversed(day.split("-"))), "day"), (_("&Everything"), "all"),
+                            ((_("&Day %s") % ".".join(reversed(day.split("-"))), "day"), (_("&All"), "all"),
                              (_("&Cancel"), None)), default=2, cancel=None)
         if r is not None:
             self._delete_journal(day if r == "day" else None)

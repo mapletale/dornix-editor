@@ -551,11 +551,11 @@ def test_journal_opens_a_file_again(term, tmp_path, size):
     t.wait_for("File not")
     assert not b.exists()
     t.keys("\x1bf", "j", "alph", ENTER)
-    t.wait_for("Opened" if size[1] > 60 else "text")
+    t.wait_for("Opened")
     t.keys("\x1bf", "j", "\x1b[3~")
-    t.wait_for("Everything")
-    t.keys("e")
-    t.wait_for("journal is empty" if size[1] > 60 else "journal")
+    t.wait_for("[All]" if size[1] < 60 else "[ All ]")
+    t.keys("a")
+    t.wait_for("The journal")
     t.quit()
 
 
