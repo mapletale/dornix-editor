@@ -34,6 +34,8 @@ DEFAULTS = {
     "folding": True,
     "compare": True,
     "calc_buttons": True,
+    "journal": False,           # off until asked for: it records where the user works
+    "journal_exclude": [],
     "reader_justify": False,
     "reader_width": 66,
     "reader_pages": "auto",
@@ -91,8 +93,13 @@ def _save(name, data):
     try:
         os.makedirs(d, exist_ok=True)
         tmp = os.path.join(d, name + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
+        text = json.dumps(data, ensure_ascii=False, indent=1)
+        try:
+            raw = text.encode("utf-8")
+        except UnicodeEncodeError:      # a file name that is not UTF-8
+            raw = json.dumps(data, indent=1).encode("ascii")
+        with open(tmp, "wb") as f:
+            f.write(raw)
         os.replace(tmp, os.path.join(d, name))
     except OSError:
         pass
@@ -124,10 +131,14 @@ def _pair(p):
 class State:
     MAX_RECENT = 20
     MAX_POS = 300
+    MAX_HISTORY = 30
+
+    DICTS = ("positions", "bookmarks", "books")
 
     def __init__(self):
-        data = _load("state.json")
+        self._read(_load("state.json"))
 
+    def _read(self, data):
         def get(key, kind):
             value = data.get(key)
             return value if isinstance(value, kind) else kind()
@@ -139,6 +150,11 @@ class State:
         self.bookmarks = get("bookmarks", dict)
         self.macro = get("macro", list)
         self.books = get("books", dict)
+        # what was on disk and what this window added, to join with other windows on saving
+        self._base = {k: dict(getattr(self, k)) for k in self.DICTS}
+        self._base_session, self._base_macro = self.session, self.macro
+        self._touched = []          # newest first
+        self._added = {}            # history key: values, newest first
 
     def book_position(self, path):
         return _pair(self.books.get(path))
@@ -151,9 +167,10 @@ class State:
 
     def touch(self, path, pos=None):
         path = os.path.abspath(path)
-        if path in self.recent:
-            self.recent.remove(path)
-        self.recent.insert(0, path)
+        for paths in (self.recent, self._touched):
+            if path in paths:
+                paths.remove(path)
+            paths.insert(0, path)
         del self.recent[self.MAX_RECENT:]
         if pos is not None:
             self.positions.pop(path, None)
@@ -167,17 +184,50 @@ class State:
     def add_history(self, key, value):
         if not value:
             return
-        h = self.history.setdefault(key, [])
-        if value in h:
-            h.remove(value)
-        h.insert(0, value)
-        del h[30:]
+        for hist in (self.history, self._added):
+            h = hist.setdefault(key, [])
+            if value in h:
+                h.remove(value)
+            h.insert(0, value)
+            del h[self.MAX_HISTORY:]
 
     def get_history(self, key):
         return self.history.get(key, [])
 
     def save(self):
+        """Write the state, keeping what other ded windows saved in the meantime."""
+        self._merge(_load("state.json"))
         _save("state.json", {"recent": self.recent, "positions": self.positions,
                              "history": self.history, "session": self.session,
                              "bookmarks": self.bookmarks, "macro": self.macro,
                              "books": self.books})
+
+    def _merge(self, data):
+        if not data:
+            return                  # no file yet or a damaged one: write all we have
+        mine = {k: getattr(self, k) for k in self.DICTS}
+        base, touched, added = self._base, self._touched, self._added
+        session = self.session if self.session is not self._base_session else None
+        macro = self.macro if self.macro is not self._base_macro else None
+        self._read(data)
+        self.recent = (touched + [p for p in self.recent if p not in touched])[:self.MAX_RECENT]
+        for name in self.DICTS:
+            out = getattr(self, name)
+            for key in base[name]:
+                if key not in mine[name]:
+                    out.pop(key, None)
+            for key, value in mine[name].items():
+                if key not in base[name] or base[name][key] is not value:     # set again
+                    out.pop(key, None)
+                    out[key] = value
+            if name != "bookmarks":
+                while len(out) > self.MAX_POS:
+                    out.pop(next(iter(out)))
+        for key, values in added.items():
+            old = self.history.get(key)
+            old = old if isinstance(old, list) else []
+            self.history[key] = (values + [v for v in old if v not in values])[:self.MAX_HISTORY]
+        if session is not None:
+            self.session = session
+        if macro is not None:
+            self.macro = macro

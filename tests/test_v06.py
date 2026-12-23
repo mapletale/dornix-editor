@@ -388,7 +388,7 @@ def test_calculator_incomplete_expression():
 def test_features_can_be_switched_off():
     from ded.app import App, FEATURES
     app = App.__new__(App)
-    app.cfg = dict(config.DEFAULTS)
+    app.cfg = dict(config.DEFAULTS, journal=True)      # the journal is off by default
     cmds = {c for _k, _l, cs in FEATURES for c in cs}
 
     def in_menus():

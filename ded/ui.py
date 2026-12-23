@@ -295,14 +295,19 @@ class UI:
                     if kl == _ALIASES.get(word):
                         return b[1]
 
-    def choose(self, title, items, selected=0, width=None, hint=None, filterable=False):
-        """Choose from a list. items: strings or (string, role). Return the index or None."""
+    def choose(self, title, items, selected=0, width=None, hint=None, filterable=False, delete=False,
+               full=None):
+        """Choose from a list. items: strings or (string, role). Return the index or None.
+
+        With delete, the Del key returns ("delete", index). full: whole texts to filter by
+        when the items are cut to fit the screen.
+        """
         query = ""
         top = 0
         sel = max(0, min(selected, len(items) - 1))
         while True:
             if filterable and query:
-                vis = [i for i, it in enumerate(items)
+                vis = [i for i, it in enumerate(full or items)
                        if query.lower() in (it[0] if isinstance(it, tuple) else it).lower()]
             else:
                 vis = list(range(len(items)))
@@ -353,6 +358,8 @@ class UI:
                 return None
             if k == "Enter":
                 return sel if sel >= 0 else None
+            if k == "Del" and delete and sel >= 0:
+                return "delete", sel
             if not vis:
                 if k == "Backspace":
                     query = query[:-1]
