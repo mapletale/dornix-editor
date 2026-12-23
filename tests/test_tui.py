@@ -301,6 +301,7 @@ def test_reading_mode(term, tmp_path):
     t.wait_for("Текст & метели.")
     t.keys("/", "сноски", "\r")
     t.wait_for("Текст сноски.")
+    t.wait_for("Page 5 of")                         # the bottom line is drawn last
     page = [l for l in t.text().split("\n") if "Page" in l][0]
     t.keys(ESC)                                     # back to the editor
     t.wait_for("Untitled")
