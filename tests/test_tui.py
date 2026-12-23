@@ -694,12 +694,21 @@ def test_settings_file_with_a_mistake(term, tmp_path):
     t.quit()
 
 
+def _mouse(button, x, y, up=False):
+    """A mouse event as this terminal type reports it. button: 0 left, 32 left while moving,
+    64 and 65 the wheel."""
+    curses.setupterm("xterm-256color", 1)
+    if (curses.tigetstr("kmous") or b"").endswith(b"<"):
+        return "\x1b[<%d;%d;%d%s" % (button, x, y, "m" if up else "M")
+    return "\x1b[M" + chr(32 + (3 if up else button)) + chr(32 + x) + chr(32 + y)
+
+
 def test_drag_past_the_bottom_scrolls(term, tmp_path):
     f = tmp_path / "d.txt"
     f.write_text("".join("line %d\n" % i for i in range(1, 60)), encoding="utf-8")
     t = term(f, cfg={"spell_check": False})
-    t.keys("\x1b[<0;8;5M", *["\x1b[<32;8;%dM" % (23 + i % 2) for i in range(6)], wait=0.1)
-    t.keys("\x1b[<0;8;24m")
+    t.keys(_mouse(0, 8, 5), *[_mouse(32, 8, 23 + i % 2) for i in range(6)], wait=0.1)
+    t.keys(_mouse(0, 8, 24, up=True))
     t.wait_for("line 25")
     t.wait_for("Block:")
     t.quit()
@@ -710,7 +719,7 @@ def test_wheel_scrolls_a_wrapped_paragraph_by_rows(term, tmp_path):
     f.write_text("\n".join(" ".join("w%d_%d" % (p, i) for i in range(200)) for p in range(5)), encoding="utf-8")
     t = term(f, cfg={"spell_check": False, "word_wrap": True})
     t.wait_for("w0_0 ")
-    t.keys("\x1b[<65;8;5M")
+    t.keys(_mouse(65, 8, 5))
     t.pump(0.5)
     assert "w0_0 " not in t.text() and "w0_60 " in t.text() and "w3_0 " not in t.text()
     t.quit()
