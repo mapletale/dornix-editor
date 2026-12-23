@@ -270,7 +270,10 @@ def make(monkeypatch, tmp_path):
 
 
 def everything_on_disk(tmp_path):
-    return b"\0".join(p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
+    files = [p for p in tmp_path.rglob("*") if p.is_file()]
+    locks = [p for p in files if p.parent.name == "running"]     # Windows does not let anybody read them
+    assert not any(p.stat().st_size for p in locks)
+    return b"\0".join(p.read_bytes() for p in files if p not in locks)
 
 
 def test_no_open_text_anywhere(make, tmp_path):
