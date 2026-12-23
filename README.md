@@ -91,7 +91,8 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   pasting from the terminal without a "staircase" of indents (bracketed paste).
 - **Reliability**: saving goes through a temporary file (no data loss on a crash), file
   permissions are kept, optional backup copy `file~`; on a crash unsaved text is written to
-  `file.ded-recover`. If the terminal window is closed, unsaved text is offered back on the next start.
+  `file.ded-recover`. If the terminal window is closed, unsaved text is offered back on the next start;
+  only a clear "No, delete" removes it, Esc keeps it for later.
   Writable files in protected folders can be saved too. Recent files and the cursor position in each are remembered.
 - **Spell checking** (English, Russian, French): mistakes are underlined as you type,
   Ctrl+F7 walks through them with suggestions, "Ignore all" and a personal dictionary.

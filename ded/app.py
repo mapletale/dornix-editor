@@ -418,6 +418,7 @@ class App:
                                     ((_("&Hex view"), "hex"), (_("As &text"), "text"),
                                      (_("&Cancel"), None)), cancel=None)
                 if r is None:
+                    self.message(_("Not opened: %s") % os.path.basename(path), error=True)
                     return None
                 if r == "hex":
                     self.hex_view_file(path)
@@ -508,12 +509,12 @@ class App:
                 _("File changed"), _("\"%s\" was changed by another program.\n"
                                      "Save anyway and replace those changes?") % buf.name,
                 default=1, cancel=False):
-            return False
+            return self._not_saved(buf)
         if target == buf.path and buf.readonly and os.path.exists(target) \
                 and not os.access(target, os.W_OK) and not self.ui.confirm(
                 _("Write-protected file"), _("\"%s\" is write-protected.\nSave anyway?") % buf.name,
                 default=1, cancel=False):
-            return False
+            return self._not_saved(buf)
         try:
             data = buf.encode()
         except UnicodeEncodeError as e:
@@ -523,14 +524,14 @@ class App:
                                 % {"enc": encodings.short_name(buf.encoding), "ch": bad[:10]},
                                 ((_("&Yes, UTF-8"), True), (_("&Cancel"), False)), cancel=False)
             if not r:
-                return False
+                return self._not_saved(buf)
             buf.encoding = "utf-8"
             data = buf.encode()
         if buf.lock is None and not unprotect and not crypt.is_encrypted(data) \
                 and crypt.is_encrypted_file(target) and not self.ui.confirm(
                 _("Encrypted file"), _("\"%s\" is encrypted on the disk.\nReplace it with text that anyone can read?")
                 % os.path.basename(target), default=1, cancel=False):
-            return False
+            return self._not_saved(buf)
         del data
         if buf.lock is not None and not buf.lock.ready:
             self._busy(_("Encrypting..."))
@@ -539,13 +540,14 @@ class App:
         except crypt.CryptError as e:
             self.msg = None
             self.ui.message(_("Write error"), _("The file was not saved.") + "\n" + str(e), error=True)
-            return False
+            return self._not_saved(buf)
         except OSError as e:
             r = self.ui.confirm(_("Write error"), _("Cannot save file:\n%s\n%s\n\nSave under another name?")
                                 % (target, e.strerror or e), ((_("&Yes"), True), (_("&No"), False)), cancel=False)
             if r:
                 return self.save_as(doc)
-            return False
+            return self._not_saved(buf)
+        doc._keep_copy = False      # the recovery copy that was left for later is out of date now
         self.state.touch(target, (doc.r, doc.c))
         if self.cfg["journal"]:
             journal.add(target, self.cfg["journal_exclude"])
@@ -568,14 +570,28 @@ class App:
         doc = doc or self.doc
         d = os.path.dirname(doc.buf.path) if doc.buf.path else os.getcwd()
         name = os.path.basename(doc.buf.path) if doc.buf.path else ""
-        path = self.ui.file_dialog(_("Save as"), d, name, must_exist=False)
+        path = self._new_file(_("Save as"), d, name, doc.buf.path)
         if not path:
-            return False
-        if os.path.exists(path) and path != doc.buf.path:
-            if not self.ui.confirm(_("Save as"), _("File \"%s\" already exists.\nReplace it?")
-                                   % os.path.basename(path), cancel=False):
-                return False
+            return self._not_saved(doc.buf)
         return self.save_doc(doc, path)
+
+    def _not_saved(self, buf):
+        """The person has asked to save, so say that it did not happen."""
+        self.message(_("Not saved: %s") % buf.name, error=True)
+        return False
+
+    def _new_file(self, title, folder, name, own=None):
+        """Ask for a file to write to. An existing file, except own, is replaced only after
+        a clear yes; otherwise the name is asked for again."""
+        note = None
+        while True:
+            path = self.ui.file_dialog(title, folder, name, must_exist=False, note=note)
+            if not path or path == own or not os.path.exists(path) or self.ui.confirm(
+                    title, _("File \"%s\" already exists.\nReplace it?") % os.path.basename(path),
+                    ((_("&Yes"), True), (_("&No, another name"), False)), default=1, cancel=False):
+                return path
+            folder, name = os.path.split(path)
+            note = _("Type another name, or Esc to cancel")
 
     # ================================================================ encrypted files
     def _busy(self, text):
@@ -625,6 +641,7 @@ class App:
                 if r is None:
                     raise crypt.CryptError("cancel", _("Not opened: %s") % name)
                 if not r["password"]:
+                    text = _("Type the password, or press Esc.") + "\n" + ask
                     continue
                 text = _("Wrong password. Check the keyboard layout and Caps Lock.") + "\n" + ask
 
@@ -674,6 +691,7 @@ class App:
             if not self.ui.confirm(_("Encrypted file"), "%s\n%s\n\n%s" % (name, e, _(
                     "Open the undamaged part as a new document? The file itself will not be changed.")),
                     cancel=False):
+                self.message(_("Not opened: %s") % name, error=True)
                 return None
             buf = Buffer()
             buf.set_data(e.plain, codec)
@@ -682,7 +700,7 @@ class App:
             d = Document(buf, self.settings)
             d.lang = syntax.detect(path, buf.lines[0])
             self._add_doc(d)
-            self.message(_("This is a part of %s, save it under a new name") % name, error=True)
+            self.message(_("Part of %s, save it as a new file") % name, error=True)
             return d
         r = self.ui.confirm(_("Encrypted file"), "%s\n%s" % (name, e),
                             ((_("&Hex view"), "hex"), (_("As &text"), "text"), (_("&Cancel"), None)),
@@ -690,6 +708,8 @@ class App:
         if r == "hex":
             self.hex_view_file(path)
             return None
+        if r is None:
+            self.message(_("Not opened: %s") % name, error=True)
         return r
 
     def cmd_password(self):
@@ -718,16 +738,18 @@ class App:
         while True:
             r = self._password_form(_("New password"), text, new=True)
             if r is None:
-                return
+                return self._password_kept(old)
             pw = r["password"]
             if not pw:
+                text = _("Type a password, or press Esc.") + "\n" + about
                 continue
             if pw != r["again"]:
                 text = _("The passwords are different, type them again.") + "\n" + about
                 continue
             if len(pw) < 8 and not self.ui.confirm(
-                    _("New password"), _("A password this short can be guessed quickly.\nUse it anyway?"),
-                    default=1, cancel=False):
+                    _("Short password"), _("A password this short can be guessed quickly."),
+                    ((_("&Use it anyway"), True), (_("&Type another"), False)), cancel=False):
+                text = _("Nothing has changed yet. Type a longer password.") + "\n" + about
                 continue
             break
         b.lock = crypt.Lock(pw, old.work if old else 0, old.armored if old else False)
@@ -738,15 +760,19 @@ class App:
             raise
         if not done:
             b.lock = old
-            self.message(_("The password was not set"), error=True)
-            return
+            return self._password_kept(old)
         self._drop_old_copies(b.path, old is not None)
+
+    def _password_kept(self, lock):
+        """After a cancelled or failed change: what state is the file in?"""
+        self.message(_("The file is NOT encrypted") if lock is None else
+                     _("The old password stays"), error=True)
 
     def _remove_password(self, d):
         if not self.ui.confirm(_("Remove the password"),
                                _("The file will be saved as text that anyone can read. Continue?"),
                                default=1, cancel=False):
-            return
+            return self._password_kept(d.buf.lock)
         lock, d.buf.lock = d.buf.lock, None
         try:
             done = self.save_doc(d, unprotect=True)
@@ -755,13 +781,21 @@ class App:
             raise
         if not done:
             d.buf.lock = lock
+            self._password_kept(lock)
+        else:
+            self.message(_("Password removed, the file is open text"))
 
     def _drop_old_copies(self, path, changed):
         """Copies next to the file that can be read without the new password."""
         names = [os.path.realpath(path) + "~", path + ".ded-recover"]
         old = [n for n in names if os.path.isfile(n) and (changed or not crypt.is_encrypted_file(n))]
-        if old and self.ui.confirm(_("Old copies"), _("These copies do not need the new password:\n%s\nDelete them?")
-                                   % "\n".join(os.path.basename(n) for n in old), cancel=False):
+        if old and not self.ui.confirm(_("Old copies"),
+                                       _("These copies do not need the new password:\n%s\nDelete them?")
+                                       % "\n".join(os.path.basename(n) for n in old), cancel=False):
+            self.message(_("NOT encrypted: old copy %s") % os.path.basename(old[0])
+                         if not changed else _("Opens with the old password: %s")
+                         % os.path.basename(old[0]), error=True)
+        elif old:
             for n in old:
                 try:
                     os.unlink(n)
@@ -770,8 +804,11 @@ class App:
 
     def _may_leave(self, title):
         """Text of an encrypted file is about to be written somewhere else."""
-        return self.doc.buf.lock is None or self.ui.confirm(
-            title, _("The new file will not have a password. Continue?"), default=1, cancel=False)
+        if self.doc.buf.lock is None or self.ui.confirm(
+                title, _("The new file will not have a password. Continue?"), default=1, cancel=False):
+            return True
+        self.message(_("Nothing was written"), error=True)
+        return False
 
     # ================================================================ messages
     def message(self, text, error=False):
@@ -2043,7 +2080,8 @@ class App:
         if not c:
             return
         if b.modified and not self.ui.confirm(_("Reload"), _("Unsaved changes will be lost. Continue?"),
-                                              cancel=False):
+                                              default=1, cancel=False):
+            self.message(_("Not reloaded, your changes are kept"))
             return
         pos = self.doc.cursor
         if not self._load(b, b.path, c, [b.lock]):
@@ -2087,12 +2125,15 @@ class App:
         d = os.path.dirname(self.doc.buf.path) if self.doc.buf.path else os.getcwd()
         path = self.ui.file_dialog(_("Write block to file"), d, must_exist=False)
         if not path:
+            self.message(_("Nothing was written"), error=True)
             return
         mode = "w"
         if os.path.exists(path):
             r = self.ui.confirm(_("Write block"), _("File exists."),
-                                ((_("&Replace"), "w"), (_("A&ppend"), "a"), (_("&Cancel"), None)), cancel=None)
+                                ((_("&Replace"), "w"), (_("A&ppend"), "a"), (_("&Cancel"), None)),
+                                default=2, cancel=None)
             if r is None:
+                self.message(_("Nothing was written"), error=True)
                 return
             mode = r
         try:
@@ -2366,12 +2407,19 @@ class App:
         self.state.add_history(key, value, private=any(d.buf.lock is not None for d in self.docs))
 
     def cmd_find(self):
-        r = self.ui.form(_("Find"), self._search_fields())
-        if not r or not r["query"]:
+        r = self._ask_query(_("Find"), self._search_fields())
+        if not r:
             return
         self.search.update(r)
         self._add_history("find", r["query"])
         self._find(self.search["backward"])
+
+    def _ask_query(self, title, fields):
+        r = self.ui.form(title, fields)
+        if r and not r["query"]:
+            self.message(_("Nothing typed, nothing to look for"), error=True)
+            return None
+        return r
 
     def _find(self, backward):
         if not self.search["query"]:
@@ -2393,8 +2441,8 @@ class App:
         self._find(True)
 
     def cmd_replace(self):
-        r = self.ui.form(_("Replace"), self._search_fields(True))
-        if not r or not r["query"]:
+        r = self._ask_query(_("Replace"), self._search_fields(True))
+        if not r:
             return
         self.search.update(r)
         self._add_history("find", r["query"])
@@ -2419,9 +2467,9 @@ class App:
             return
         if mode == "all":
             n = d.replace_all(pat, repl, regex, in_sel)
-            self.message(_("Replaced: %d") % n)
+            self._tell_replaced(n, r["query"])
             return
-        count = 0
+        count, seen = 0, False
         area = _Area(d) if in_sel else None
         d.clear_sel()
         if area:
@@ -2442,6 +2490,7 @@ class App:
             ans = self.ui.confirm(_("Replace"), _("Replace this occurrence?"),
                                   ((_("&Yes"), "y"), (_("&No"), "n"), (_("&All"), "a"), (_("&Stop"), None)),
                                   cancel=None)
+            seen = True
             if ans is None:
                 break
             if ans == "a":
@@ -2454,7 +2503,13 @@ class App:
                 d._end()
                 count += 1
         d.clear_sel()
-        self.message(_("Replaced: %d") % count)
+        self._tell_replaced(count, None if seen else r["query"])
+
+    def _tell_replaced(self, n, query):
+        if n or query is None:
+            self.message(_("Replaced: %d") % n)
+        else:
+            self.message(_("Not found: %s") % query, error=True)
 
     def _next_match(self, pat, area):
         """Find the next match, only inside the block if there is one."""
@@ -2504,20 +2559,21 @@ class App:
         return n
 
     def cmd_goto(self):
-        v = self.ui.prompt(_("Go to"), _("Line number (1-%d), or \"line:column\":") % len(self.doc.lines),
-                           "")
-        if not v:
-            return
-        v = v.strip()
-        try:
-            if ":" in v:
-                a, b = v.split(":", 1)
-                self.doc.goto_line(int(a))
-                self.doc.set_cursor(self.doc.r, int(b) - 1)
-            else:
-                self.doc.goto_line(int(v))
-        except ValueError:
-            self.message(_("Invalid line number"), error=True)
+        v, text = "", ""
+        while True:
+            v = self.ui.prompt(_("Go to"), _("Line number (1-%d), or \"line:column\":") % len(self.doc.lines),
+                               v, text=text)
+            if not v:
+                return
+            try:
+                line, _x, col = v.partition(":")
+                line, col = int(line), int(col) if _x else None
+                break
+            except ValueError:
+                text = _("Invalid line number")
+        self.doc.goto_line(line)
+        if col is not None:
+            self.doc.set_cursor(self.doc.r, col - 1)
 
     def cmd_match_bracket(self):
         if not self.doc.match_bracket():
@@ -2608,18 +2664,19 @@ class App:
         self.doc.align("justify")
 
     def _ask_int(self, title, label, value, lo, hi):
-        v = self.ui.prompt(title, label, str(value), width=50)
-        if v is None:
-            return None
-        try:
-            n = int(v.strip())
-        except ValueError:
-            self.message(_("A number is required"), error=True)
-            return None
-        if not lo <= n <= hi:
-            self.message(_("Allowed range: %d to %d") % (lo, hi), error=True)
-            return None
-        return n
+        v, text = str(value), ""
+        while True:
+            v = self.ui.prompt(title, label, v, width=50, text=text)
+            if v is None:
+                return None
+            try:
+                n = int(v.strip())
+            except ValueError:
+                text = _("A number is required")
+                continue
+            if lo <= n <= hi:
+                return n
+            text = _("Allowed range: %d to %d") % (lo, hi)
 
     def cmd_set_margin(self):
         n = self._ask_int(_("Right margin"), _("Text width (right margin column):"),
@@ -2628,6 +2685,7 @@ class App:
             self.settings.right_margin = n
             self.cfg["right_margin"] = n
             self._save_cfg()
+            self.message("%s: %d" % (_("Right margin"), n))
 
     def cmd_set_tab(self):
         n = self._ask_int(_("Tabulation"), _("Tab width:"), self.settings.tab_width, 1, 16)
@@ -2635,6 +2693,7 @@ class App:
             self.settings.tab_width = n
             self.cfg["tab_width"] = n
             self._save_cfg()
+            self.message("%s %d" % (_("Tab width:"), n))
 
     def _toggle_setting(self, attr, key, label):
         v = not getattr(self.settings, attr)
@@ -2786,6 +2845,11 @@ class App:
             self._autosave_all()
 
     # --- autosave
+    @property
+    def RECOVER(self):
+        """Esc must not throw away unsaved text: only a clear no deletes the copy."""
+        return (_("&Yes"), True), (_("&No, delete"), False), (_("&Later"), None)
+
     @staticmethod
     def _copy_data(doc):
         """The unsaved text for a recovery copy, encrypted if the file is."""
@@ -2822,12 +2886,15 @@ class App:
                     json.dump({"path": doc.buf.path and os.path.abspath(doc.buf.path),
                                "time": time.time(), "encoding": doc.buf.encoding}, f)
                 doc._autosaved = version
+                doc._keep_copy = False      # replaced by the newer text
             except crypt.CryptError as e:
                 self.message(str(e), error=True)
             except OSError:
                 pass
 
     def _drop_autosave(self, doc):
+        if getattr(doc, "_keep_copy", False):
+            return                  # the person has not decided about it yet
         self._unlink_copy(os.path.join(self._autosave_dir(), self._autosave_id(doc)))
         doc._autosaved = None
 
@@ -2865,21 +2932,28 @@ class App:
         base = os.path.join(self._autosave_dir(), self._autosave_id(doc))
         found = self._read_copy(base, doc.buf.name, doc.buf.lock)
         if found is None:
+            # one that could not be read this time must not be lost
+            doc._keep_copy = os.path.exists(base + ".age") or os.path.exists(base + ".txt")
             return
         text, lock, when = found
         if text == doc.buf.text():
             self._drop_autosave(doc)
             return
         self.draw()
-        if self.ui.confirm(_("Recovery"), _("An unsaved copy of \"%s\" from %s was found.\nRestore it?")
-                           % (doc.buf.name, time.strftime("%d.%m.%Y %H:%M", time.localtime(when))),
-                           cancel=False):
+        r = self.ui.confirm(_("Recovery"), _("An unsaved copy of \"%s\" from %s was found.\nRestore it?")
+                            % (doc.buf.name, time.strftime("%d.%m.%Y %H:%M", time.localtime(when))),
+                            self.RECOVER, cancel=None)
+        if r:
             doc.set_text(text)
             if doc.buf.lock is None:
                 doc.buf.lock = lock
             self.message(_("Restored unsaved changes (Ctrl+Z to undo)"))
+        elif r is None:
+            doc._keep_copy = True
+            self.message(_("Unsaved copy kept until you edit the file"))
         else:
             self._drop_autosave(doc)
+            self.message(_("The unsaved copy was deleted"))
 
     def _recover_untitled(self):
         d = self._autosave_dir()
@@ -2890,10 +2964,15 @@ class App:
         if not names:
             return
         self.draw()
-        if not self.ui.confirm(_("Recovery"), _("Found %d unsaved untitled document(s) from the last session.\n"
-                                                "Restore them?") % len(names), cancel=False):
+        r = self.ui.confirm(_("Recovery"), _("Found %d unsaved untitled document(s) from the last session.\n"
+                                             "Restore them?") % len(names), self.RECOVER, cancel=None)
+        if r is None:
+            self.message(_("Kept, ded will ask again next time"))
+            return
+        if not r:
             for n in names:
                 self._unlink_copy(os.path.join(d, n[:-4]))
+            self.message(_("The unsaved copies were deleted"))
             return
         for n in sorted(names):
             found = self._read_copy(os.path.join(d, n[:-4]), _("Untitled"))
@@ -2960,11 +3039,12 @@ class App:
                                          "Reload it and lose your changes?") % b.name,
                                        ((_("&Reload"), True), (_("&Keep mine"), False)), default=1,
                                        cancel=False):
+                    self.message(_("Your text is kept, F2 writes it"))
                     continue
             if self.reload_doc(d):
                 self.message(_("Reloaded \"%s\": changed on disk") % b.name)
                 if b.lock is not None and b.disk_lock is None:
-                    self.message(_("\"%s\" is no longer encrypted on the disk. F2 encrypts it again") % b.name,
+                    self.message(_("No longer encrypted on the disk: %s") % b.name,
                                  error=True)
             else:           # do not ask again, but do not let saving replace it silently
                 b.mtime, d._not_loaded = before, mt
@@ -3086,8 +3166,8 @@ class App:
     # ================================================================ find in all windows
     def cmd_find_all(self):
         fields = [f for f in self._search_fields() if f["name"] != "backward"]
-        r = self.ui.form(_("Find in all windows"), fields)
-        if not r or not r["query"]:
+        r = self._ask_query(_("Find in all windows"), fields)
+        if not r:
             return
         self.search.update(r)
         self._add_history("find", r["query"])
@@ -3233,8 +3313,12 @@ class App:
         if r is None:
             return
         langs = [c for c, _n in opts if r[c]]
-        self.cfg["spell_languages"] = langs or ["en"]
+        if not langs:
+            self.message(_("No language chosen, nothing changed"), error=True)
+            return
+        self.cfg["spell_languages"] = langs
         self._save_cfg()
+        self.message("%s: %s" % (_("Spelling languages"), ", ".join(n for c, n in opts if c in langs)))
         self.speller = None
         self._start_speller()
 
@@ -3270,7 +3354,7 @@ class App:
             self.message(_("Looking for suggestions..."))
             self.draw()
             sugg = sp.suggest(word)
-            items = sugg + ["", _("Skip"), _("Ignore all"), _("Add to dictionary"), _("Edit by hand"), _("Stop")]
+            items = sugg + ([""] if sugg else []) + [_("Skip"), _("Ignore all"), _("Add to dictionary"), _("Edit by hand"), _("Stop")]
             self.msg = None
             i = self.ui.choose(_("Not in dictionary: %s") % word, items)
             if i is None or i == len(items) - 1:
@@ -3313,11 +3397,9 @@ class App:
         start = os.path.dirname(base)
         if not self._may_leave(title):
             return
-        path = self.ui.file_dialog(title, start, os.path.basename(base) + ext, must_exist=False)
+        path = self._new_file(title, start, os.path.basename(base) + ext)
         if not path:
-            return
-        if os.path.exists(path) and not self.ui.confirm(title, _("File \"%s\" already exists.\nReplace it?")
-                                                        % os.path.basename(path), cancel=False):
+            self.message(_("Nothing was written"), error=True)
             return
         text = d.sel_text()[0] if d.has_sel() else d.buf.text()
         try:
@@ -3557,8 +3639,8 @@ class App:
             return self._filter_off()
         fields = [f for f in self._search_fields() if f["name"] != "backward"]
         fields.append({"type": "check", "name": "without", "label": _("Lines wi&thout it"), "value": False})
-        r = self.ui.form(_("Show only lines with"), fields)
-        if not r or not r["query"]:
+        r = self._ask_query(_("Show only lines with"), fields)
+        if not r:
             return
         without = r.pop("without")
         self.search.update(r)
@@ -3691,6 +3773,7 @@ class App:
         self._apply_features()
         self.menus = self._build_menus()
         self._save_cfg()
+        self.message(_("Settings applied"))
         if was_on and not self.cfg["journal"] and journal.entries():
             if self.ui.confirm(_("Journal of files"), _("The journal is switched off.\n"
                                                         "Delete what it has collected so far?"),

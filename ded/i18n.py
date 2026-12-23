@@ -534,14 +534,18 @@ RU = {    '  [%d lines]': '  [строк: %d]',
     ' CRYPT ': ' ШИФР ',
     '"%s" is encrypted on the disk.\nReplace it with text that anyone can read?':
         'Файл «%s» на диске зашифрован.\nЗаменить его текстом, который может прочитать любой?',
-    '"%s" is no longer encrypted on the disk. F2 encrypts it again':
-        'Файл «%s» на диске больше не зашифрован. F2 зашифрует его снова',
     '"%s" is protected by a password.': 'Файл «%s» защищён паролем.',
     '&Encryption with a password': '&Шифрование с паролем',
     '&Show the password': '&Показать пароль',
     '--check needs a file': 'для --check нужен файл',
-    'A password this short can be guessed quickly.\nUse it anyway?':
-        'Такой короткий пароль можно быстро подобрать.\nВсё равно использовать его?',
+    'A password this short can be guessed quickly.':
+        'Такой короткий пароль можно быстро подобрать.',
+    'Short password':
+        'Короткий пароль',
+    '&Use it anyway':
+        '&Всё равно использовать',
+    '&Type another':
+        'Ввести др&угой',
     'Change the password...': 'Сменить пароль...',
     'Characters: %d': 'Символов: %d',
     'Characters: %d, not only Latin': 'Символов: %d, не только латинские',
@@ -585,13 +589,11 @@ RU = {    '  [%d lines]': '  [строк: %d]',
         'Файл сохранится как текст, который может прочитать любой. Продолжить?',
     'The header of the encrypted file is damaged.': 'Заголовок зашифрованного файла повреждён.',
     'The new file will not have a password. Continue?': 'Новый файл будет без пароля. Продолжить?',
-    'The password was not set': 'Пароль не установлен',
     'The passwords are different': 'Пароли не совпадают',
     'The passwords are different, type them again.': 'Пароли не совпали, введите их ещё раз.',
     'The same again:': 'Ещё раз:',
     'These copies do not need the new password:\n%s\nDelete them?':
         'Эти копии читаются без нового пароля:\n%s\nУдалить их?',
-    'This is a part of %s, save it under a new name': 'Это часть файла %s, сохраните её под новым именем',
     'Unsaved copy of %s': 'Несохранённая копия: %s',
     'Wrong password.': 'Неверный пароль.',
     'Wrong password. Check the keyboard layout and Caps Lock.':
@@ -600,6 +602,37 @@ RU = {    '  [%d lines]': '  [строк: %d]',
         'проверить зашифрованные файлы: спросить пароль, прочитать всё, ничего не менять',
     'not available': 'недоступно',
     'not encrypted': 'не зашифрован',
+    '&Later': '&Позже',
+    '&No, another name': '&Нет, другое имя',
+    '&No, delete': '&Нет, удалить',
+    'No language chosen, nothing changed': 'Язык не выбран, всё осталось как было',
+    'Enter - save  Backspace - up  Esc - cancel  ~ - home':
+        'Enter - сохранить  Backspace - вверх  Esc - отмена  ~ - домой',
+    'Not reloaded, your changes are kept': 'Не перечитан, ваши правки целы',
+    'Not saved: %s': 'Не сохранён: %s',
+    'Nothing found, Backspace - back': 'Не найдено, Backspace - назад',
+    'Nothing has changed yet. Type a longer password.':
+        'Пока ничего не изменилось. Введите пароль подлиннее.',
+    'Nothing typed, nothing to look for': 'Ничего не введено, искать нечего',
+    'Nothing was written': 'Ничего не записано',
+    'The file is NOT encrypted': 'Файл НЕ зашифрован',
+    'NOT encrypted: old copy %s': 'НЕ зашифрована старая копия %s',
+    'Opens with the old password: %s': 'Открывается старым паролем: %s',
+    'The old password stays': 'Остался прежний пароль',
+    'Password removed, the file is open text': 'Пароль снят, файл не зашифрован',
+    'The unsaved copies were deleted': 'Несохранённые копии удалены',
+    'Unsaved copy kept until you edit the file': 'Копия хранится до правки файла',
+    'The unsaved copy was deleted': 'Несохранённая копия удалена',
+    'There is no such offset: %s': 'Нет такого смещения: %s',
+    'There is no such page: %s': 'Нет такой страницы: %s',
+    'Type a file name first': 'Сначала введите имя файла',
+    'Type a password, or press Esc.': 'Введите пароль или нажмите Esc.',
+    'Type another name, or Esc to cancel': 'Введите другое имя или нажмите Esc',
+    'Type the password, or press Esc.': 'Введите пароль или нажмите Esc.',
+    'Kept, ded will ask again next time': 'Сохранены, ded спросит в следующий раз',
+    'Your text is kept, F2 writes it': 'Ваш текст цел, F2 запишет его',
+    'No longer encrypted on the disk: %s': 'На диске больше не зашифрован: %s',
+    'Part of %s, save it as a new file': 'Часть файла %s, сохраните её отдельно',
 }
 
 FR = {    '  [%d lines]': '  [%d lignes]',
@@ -1112,14 +1145,18 @@ FR = {    '  [%d lines]': '  [%d lignes]',
     ' CRYPT ': ' CHIFFRÉ ',
     '"%s" is encrypted on the disk.\nReplace it with text that anyone can read?':
         '« %s » est chiffré sur le disque.\nLe remplacer par un texte lisible par tous ?',
-    '"%s" is no longer encrypted on the disk. F2 encrypts it again':
-        "« %s » n'est plus chiffré sur le disque. F2 le chiffre à nouveau",
     '"%s" is protected by a password.': '« %s » est protégé par un mot de passe.',
     '&Encryption with a password': 'C&hiffrement par mot de passe',
     '&Show the password': '&Afficher le mot de passe',
     '--check needs a file': '--check demande un fichier',
-    'A password this short can be guessed quickly.\nUse it anyway?':
-        'Un mot de passe si court se devine vite.\nLe garder quand même ?',
+    'A password this short can be guessed quickly.':
+        'Un mot de passe si court se devine vite.',
+    'Short password':
+        'Mot de passe court',
+    '&Use it anyway':
+        'Le &garder quand même',
+    '&Type another':
+        'En saisir un &autre',
     'Change the password...': 'Changer le mot de passe...',
     'Characters: %d': 'Caractères : %d',
     'Characters: %d, not only Latin': 'Caractères : %d, pas seulement latins',
@@ -1164,15 +1201,12 @@ FR = {    '  [%d lines]': '  [%d lignes]',
     'The header of the encrypted file is damaged.': "L'en-tête du fichier chiffré est abîmé.",
     'The new file will not have a password. Continue?':
         "Le nouveau fichier n'aura pas de mot de passe. Continuer ?",
-    'The password was not set': "Le mot de passe n'a pas été défini",
     'The passwords are different': 'Les mots de passe diffèrent',
     'The passwords are different, type them again.':
         'Les mots de passe diffèrent, saisissez-les à nouveau.',
     'The same again:': 'Encore une fois :',
     'These copies do not need the new password:\n%s\nDelete them?':
         'Ces copies se lisent sans le nouveau mot de passe :\n%s\nLes supprimer ?',
-    'This is a part of %s, save it under a new name':
-        "C'est une partie de %s, enregistrez-la sous un nouveau nom",
     'Unsaved copy of %s': 'Copie non enregistrée de %s',
     'Wrong password.': 'Mot de passe incorrect.',
     'Wrong password. Check the keyboard layout and Caps Lock.':
@@ -1181,6 +1215,37 @@ FR = {    '  [%d lines]': '  [%d lignes]',
         'vérifier des fichiers chiffrés : demander le mot de passe, tout lire, ne rien changer',
     'not available': 'non disponible',
     'not encrypted': 'non chiffré',
+    '&Later': '&Plus tard',
+    '&No, another name': '&Non, un autre nom',
+    '&No, delete': '&Non, supprimer',
+    'No language chosen, nothing changed': 'Aucune langue choisie, rien ne change',
+    'Enter - save  Backspace - up  Esc - cancel  ~ - home':
+        'Entrée - enregistrer  Retour - haut  Échap - annuler  ~ - accueil',
+    'Not reloaded, your changes are kept': 'Non rechargé, vos changements restent',
+    'Not saved: %s': 'Non enregistré : %s',
+    'Nothing found, Backspace - back': 'Rien trouvé, Retour - effacer',
+    'Nothing has changed yet. Type a longer password.':
+        "Rien n'a encore changé. Saisissez un mot de passe plus long.",
+    'Nothing typed, nothing to look for': 'Rien saisi, rien à chercher',
+    'Nothing was written': "Rien n'a été écrit",
+    'The file is NOT encrypted': "Le fichier N'EST PAS chiffré",
+    'NOT encrypted: old copy %s': 'NON chiffrée : ancienne copie %s',
+    'Opens with the old password: %s': "S'ouvre avec l'ancien mot de passe : %s",
+    'The old password stays': "L'ancien mot de passe reste",
+    'Password removed, the file is open text': 'Mot de passe retiré, fichier lisible',
+    'The unsaved copies were deleted': 'Copies non enregistrées supprimées',
+    'Unsaved copy kept until you edit the file': "Copie gardée jusqu'à une modification",
+    'The unsaved copy was deleted': 'Copie non enregistrée supprimée',
+    'There is no such offset: %s': "Ce décalage n'existe pas : %s",
+    'There is no such page: %s': "Cette page n'existe pas : %s",
+    'Type a file name first': "Saisissez d'abord un nom de fichier",
+    'Type a password, or press Esc.': 'Saisissez un mot de passe, ou Échap.',
+    'Type another name, or Esc to cancel': 'Saisissez un autre nom, ou Échap',
+    'Type the password, or press Esc.': 'Saisissez le mot de passe, ou Échap.',
+    'Kept, ded will ask again next time': 'Gardés, ded redemandera la prochaine fois',
+    'Your text is kept, F2 writes it': "Votre texte est gardé, F2 l'écrit",
+    'No longer encrypted on the disk: %s': 'Plus chiffré sur le disque : %s',
+    'Part of %s, save it as a new file': 'Partie de %s, à enregistrer à part',
 }
 
 _TABLES = {"ru": RU, "fr": FR}
