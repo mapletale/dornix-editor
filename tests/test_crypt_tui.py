@@ -125,7 +125,7 @@ def test_short_password(term, tmp_path, lang, item, keep, change):
     t.wait_for(keep)
     row = next(i for i, line in enumerate(t.screen.display) if change in line)
     test_tui.click(t, row, t.screen.display[row].index(change) + 3)
-    t.wait_for({"en": "not encrypted yet", "ru": "ещё не зашифрован"}[lang])     # says why it asks again
+    t.wait_for({"en": "Nothing has changed yet", "ru": "ничего не изменилось"}[lang])     # says why it asks again
     assert f.read_text() == "text"
     t.keys("1234", TAB, "1234", ENTER)
     t.wait_for(keep)

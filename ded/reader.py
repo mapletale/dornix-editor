@@ -404,6 +404,7 @@ class Reader:
             else:
                 p = int(v) - 1
         except (ValueError, OverflowError):
+            self.ui.message(_("Go to page"), _("There is no such page: %s") % v, error=True)
             return
         self.page = max(0, min(n - 1, p))
 

@@ -138,6 +138,8 @@ class HexView:
                 elif k in ("F5", "C-g", "g"):
                     v = ui.prompt(_("Go to offset"), _("&Offset (hex 0x1F0 or decimal):"), "", width=50)
                     off = parse_offset(v or "", self.src.size)
+                    if v and off is None:
+                        ui.message(_("Go to offset"), _("There is no such offset: %s") % v, error=True)
                     if off is not None:
                         self.top = off
                         self.hl = (off, 1)

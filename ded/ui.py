@@ -232,9 +232,15 @@ class UI:
             for para in text.split("\n"):
                 lines.extend(_wrap(para, max(10, min(60, W - 8))) or [""])
             names = [parse_hot(b[0]) for b in buttons]
-            for style in ("wide", "tight", "letter"):
+            for style in ("wide", "tight", "stack", "letter"):
                 if style == "wide":
                     labels, gap, off = ["[ " + t + " ]" for t, _h in names], 2, 2
+                elif style == "stack":      # one below another
+                    labels, gap, off = ["[ " + t + " ]" for t, _h in names], 2, 2
+                    bw = max(len(l) for l in labels)
+                    if bw <= W - 4 and len(lines) + len(labels) + 3 <= H:
+                        break
+                    continue
                 elif style == "tight":
                     labels, gap, off = ["[" + t + "]" for t, _h in names], 1, 1
                 else:   # underlined letters only
@@ -243,12 +249,13 @@ class UI:
                 bw = sum(len(l) for l in labels) + gap * (len(labels) - 1)
                 if bw <= W - 4:
                     break
-            letters = style == "letter"
+            letters, stack = style == "letter", style == "stack"
+            low = len(buttons) - 1 if stack else 0      # more lines of buttons
             w = max(max((display_width(l) for l in lines), default=10), bw, display_width(title) + 4) + 6
-            h = len(lines) + 4
+            h = len(lines) + 4 + low
             self.background()
             y, x, h, w = self.centered_box(h, w)
-            rows = h - 4 if h >= len(lines) + 4 else max(0, h - 3)   # no empty line when space is tight
+            rows = h - 4 - low if h >= len(lines) + 4 + low else max(0, h - 3 - low)     # no empty line when space is tight
             self.frame(y, x, h, w, title)
             for i, l in enumerate(lines[:rows]):
                 self.put(y + 1 + i, x + 3, l, self.pal["dialog"], w - 6)
@@ -259,17 +266,19 @@ class UI:
                 text_, hi = parse_hot(b[0])
                 if letters:
                     text_, hi = (text_[hi] if hi >= 0 else text_[:1]), 0
-                self.put(y + h - 2, bx, l, a)
+                by = y + h - 2 - low + (i if stack else 0)
+                self.put(by, bx, l, a)
                 if hi >= 0:
-                    self.put(y + h - 2, bx + off + hi, text_[hi],
+                    self.put(by, bx + off + hi, text_[hi],
                              a | curses.A_UNDERLINE if i == sel else self.pal["dialog_hot"] | curses.A_UNDERLINE)
-                pos.append((bx, bx + len(l)))
-                bx += len(l) + gap
+                pos.append((by, bx, bx + len(l)))
+                if not stack:
+                    bx += len(l) + gap
             self.refresh()
             k = self.read_key()
-            if k in ("Left", "S-Tab"):
+            if k in ("Left", "S-Tab", "Up"):
                 sel = (sel - 1) % len(buttons)
-            elif k in ("Right", "Tab"):
+            elif k in ("Right", "Tab", "Down"):
                 sel = (sel + 1) % len(buttons)
             elif k == "Enter" or k == " ":
                 return buttons[sel][1]
@@ -280,9 +289,9 @@ class UI:
                     _id, mx, my, _z, bs = read_mouse()
                 except curses.error:
                     continue
-                if my == y + h - 2 and bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
-                    for i, (a, b) in enumerate(pos):
-                        if a <= mx < b:
+                if bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                    for i, (by, a, b) in enumerate(pos):
+                        if my == by and a <= mx < b:
                             return buttons[i][1]
             elif isinstance(k, str) and len(k) == 1:
                 kl = k.lower()
@@ -346,6 +355,8 @@ class UI:
                     a = self.pal["list_dir"] if role == "dir" else self.pal["dialog"]
                 self.fill(y + 1 + i, x + 1, w - 2, a)
                 self.put(y + 1 + i, x + 2, text, a, w - 4)
+            if not vis and items:
+                self.put(y + 1, x + 2, _("Nothing found, Backspace - back"), self.pal["dialog"], w - 4)
             if len(vis) > rows:
                 self._scrollbar(y + 1, x + w - 1, rows, top, len(vis))
             if extra:
@@ -362,7 +373,9 @@ class UI:
                     continue
                 return None
             if k == "Enter":
-                return sel if sel >= 0 else None
+                if sel < 0:
+                    continue        # nothing fits the filter
+                return sel
             if k == "Del" and delete and sel >= 0:
                 return "delete", sel
             if not vis:
@@ -465,10 +478,12 @@ class UI:
                 self.put(y + 1 + i, x + 3, l, self.pal["dialog"], w - 6)
             yy = y + 1 + len(lines)
             cur = None
+            places = {}         # screen line: field
             now = values()
             for i, f in enumerate(fields):
                 if f["type"] == "edit":
                     self.put(yy, x + 3, f["label"], self.pal["dialog"], w - 6)
+                    places[yy] = places[yy + 1] = i
                     yy += 1
                     a = self.pal["input_focus"] if i == focus else self.pal["input"]
                     f["_w"].masked = "secret" in f and not now[f["secret"]]
@@ -477,6 +492,7 @@ class UI:
                         cur = c
                     yy += 1
                 else:
+                    places[yy] = i
                     mark = "[x]" if f["value"] else "[ ]"
                     a = self.pal["list_sel"] if i == focus else self.pal["dialog"]
                     self.put(yy, x + 3, mark + " ", a)
@@ -494,7 +510,21 @@ class UI:
             if k == "Esc":
                 return None
             if k == "Enter":
+                if "secret" in f and f["_w"].text and focus + 1 < n and "secret" in fields[focus + 1] \
+                        and not fields[focus + 1]["_w"].text:
+                    focus += 1          # the password still has to be repeated
+                    continue
                 return values()
+            if k == "Mouse":
+                try:
+                    _id, mx, my, _z, bs = read_mouse()
+                except curses.error:
+                    continue
+                if bs & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED) and x < mx < x + w - 1 and my in places:
+                    focus = places[my]
+                    if fields[focus]["type"] == "check":
+                        fields[focus]["value"] = not fields[focus]["value"]
+                continue
             if k in ("Tab", "Down"):
                 focus = (focus + 1) % n
                 continue
@@ -516,9 +546,9 @@ class UI:
             elif k == " ":
                 f["value"] = not f["value"]
 
-    def prompt(self, title, label, value="", history=None, width=60):
+    def prompt(self, title, label, value="", history=None, width=60, text=""):
         r = self.form(title, [{"type": "edit", "name": "v", "label": label, "value": value,
-                                "history": history}], width)
+                                "history": history}], width, text=text)
         return None if r is None else r["v"]
 
     def view_text(self, title, text):
@@ -568,8 +598,8 @@ class UI:
                 elif bs & BUTTON5:
                     top += 3
 
-    def file_dialog(self, title, start_dir=None, name="", must_exist=True):
-        """File chooser dialog. Return a path or None."""
+    def file_dialog(self, title, start_dir=None, name="", must_exist=True, note=None):
+        """File chooser dialog. Return a path or None. must_exist=False: a file to write to."""
         cwd = os.path.abspath(start_dir or os.getcwd())
         edit = LineEdit(name)
         edit.fresh = False
@@ -628,14 +658,18 @@ class UI:
                 self.put(y + 4 + i, x + 2, label, a, w - 6 - iw)
                 self.put(y + 4 + i, x + w - 2 - iw, info, a)
             self._scrollbar(y + 4, x + w - 1, rows, top, len(vis))
-            self.put(y + h - 2, x + 2, _("Enter - open  Backspace - up  Esc - cancel  ~ - home"),
-                     self.pal["dialog_hot"], w - 4)
+            self.put(y + h - 2, x + 2, note or (
+                _("Enter - open  Backspace - up  Esc - cancel  ~ - home") if must_exist else
+                _("Enter - save  Backspace - up  Esc - cancel  ~ - home")), self.pal["dialog_hot"], w - 4)
             self.refresh(cur)
             k = self.read_key()
             if k == "Esc":
                 return None
             if k == "Enter":
                 typed = os.path.expanduser(edit.text.strip())
+                if not typed and not picked and not must_exist:
+                    note = _("Type a file name first")
+                    continue
                 if typed and not (picked and vis) and (
                         not vis or not q or not _same_name(vis[sel][0], typed, must_exist)):
                     path = typed if os.path.isabs(typed) else os.path.join(cwd, typed)
