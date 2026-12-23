@@ -65,6 +65,14 @@ HELP_EN = """\
   automatically. File -> Encoding: reload as another or save as another.
   Line endings (LF / CRLF) are kept as they were.
 
+## Encrypted files
+  File -> Encrypt with password. The file is saved encrypted, ded asks for the
+  password to open it, F2 saves it encrypted again. The same menu item changes
+  or removes the password. CRYPT in the status bar marks such a file.
+  A forgotten password cannot be restored by anyone.
+  The format is age: "age -d file" opens the file without ded.
+  ded --check file...  checks that encrypted files can be read in full.
+
 ## Settings
   View -> Language: English, Russian, French. View -> Cursor shape.
   Settings file: ~/.config/ded/config.json
@@ -200,6 +208,14 @@ HELP_RU = """\
   UTF-8, Windows-1251, KOI8-R, CP866 (DOS), UTF-16 и др. определяются
   автоматически. Файл -> Кодировка: перечитать в другой или сохранить в другой.
   Концы строк (LF / CRLF) сохраняются как были.
+
+## Зашифрованные файлы
+  Файл -> Шифрование с паролем. Файл сохраняется зашифрованным, при открытии ded
+  спрашивает пароль, F2 снова сохраняет шифр. Там же пароль меняют или снимают.
+  Такой файл отмечен словом ШИФР в строке состояния.
+  Забытый пароль не восстановит никто.
+  Формат - age: команда "age -d файл" откроет файл и без ded.
+  ded --check файл...  проверяет, что зашифрованные файлы читаются целиком.
 
 ## Настройки
   Вид -> Язык: English, Русский, Français. Вид -> Форма курсора.
@@ -338,6 +354,14 @@ HELP_FR = """\
 ## Codages
   UTF-8, Windows-1251, KOI8-R, CP866 (DOS), UTF-16 etc. sont détectés
   automatiquement. Les fins de ligne (LF / CRLF) sont conservées.
+
+## Fichiers chiffrés
+  Fichier -> Chiffrer avec mot de passe. Le fichier est enregistré chiffré, ded
+  demande le mot de passe pour l'ouvrir, F2 l'enregistre de nouveau chiffré. La
+  même commande change ou retire le mot de passe. CHIFFRÉ dans la barre d'état
+  signale un tel fichier. Personne ne peut restaurer un mot de passe oublié.
+  Le format est age : "age -d fichier" ouvre le fichier sans ded.
+  ded --check fichier...  vérifie que les fichiers chiffrés se lisent en entier.
 
 ## Réglages
   Affichage -> Langue : English, Русский, Français. Affichage -> Forme du curseur.

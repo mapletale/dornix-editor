@@ -21,7 +21,20 @@ classifiers = [
     "Operating System :: Microsoft :: Windows",
     "Topic :: Text Editors",
 ]
-dependencies = ["spylls>=0.1.7", "windows-curses; sys_platform == 'win32'"]
+dependencies = [
+    "spylls>=0.1.7",
+    "windows-curses; sys_platform == 'win32'",
+    # Encryption. Only where a ready-made build exists: elsewhere pip would try to compile it, and
+    # ded could not be installed at all. There ded works without encryption, or use ded[crypt].
+    "cryptography>=41; platform_python_implementation == 'CPython' and sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "cryptography>=41; platform_python_implementation == 'CPython' and sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "cryptography>=41; platform_python_implementation == 'CPython' and sys_platform == 'win32' and platform_machine == 'AMD64'",
+    # the last versions built for Macs with an Intel processor
+    "cryptography>=41,<49; platform_python_implementation == 'CPython' and sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
+
+[project.optional-dependencies]
+crypt = ["cryptography>=41"]
 
 [project.urls]
 Homepage = "https://github.com/mapletale/dornix-editor"
@@ -37,3 +50,6 @@ ded = ["dicts/*.gz", "dicts/*.LICENSE"]
 
 [tool.setuptools.dynamic]
 version = { attr = "ded.__version__" }
+
+[tool.pytest.ini_options]
+markers = ["real_work: check passwords as slowly as the editor does"]

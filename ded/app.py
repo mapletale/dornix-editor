@@ -4,6 +4,7 @@ import argparse
 import bisect
 import calendar
 import curses
+import getpass
 import hashlib
 import itertools
 import json
@@ -14,7 +15,7 @@ import signal
 import sys
 import time
 
-from . import (__version__, books, boxdraw, calc, clipboard, config, encodings, export, journal,
+from . import (__version__, books, boxdraw, calc, clipboard, config, crypt, encodings, export, journal,
                syntax, sysinfo)
 from .calcpad import CalcPad, fits as calcpad_fits
 from .compare import CompareView
@@ -143,7 +144,10 @@ class App:
         self.bind.update({k: v for k, v in config.load_keys().items() if hasattr(self, "cmd_" + v)})
         self.speller = None
         self.recording = None
+        self._rec_private = False   # something was typed into an encrypted file meanwhile
+        self._macro = None          # such a macro: kept in memory, not in state.json
         self._rec_mark = 0
+        self._start_locks = None    # passwords typed while the files are opened on start
         self.last_autosave = time.monotonic()
         self.find_results = []
         self.ring = []              # clipboard ring: [(text, is_column)]
@@ -207,9 +211,9 @@ class App:
                     path = "%s-%d.ded-recover" % (base, n)
                 taken.add(path)
                 try:
-                    write_private(path, d.buf.text().encode("utf-8", "surrogateescape"))
+                    write_private(path, self._copy_data(d))
                     saved.append(path)
-                except OSError:
+                except (OSError, crypt.CryptError):
                     pass
         if saved:
             sys.stderr.write(_("ded: crashed. Unsaved texts were written to:\n  ")
@@ -305,6 +309,13 @@ class App:
         self._tty_write(seq)
 
     def _open_initial(self):
+        self._start_locks = []
+        try:
+            self._open_files()
+        finally:
+            self._start_locks = None
+
+    def _open_files(self):
         goto = None
         files = []
         for a in self.args.files:
@@ -385,7 +396,7 @@ class App:
         self._add_doc(d)
         return d
 
-    def open_path(self, path, codec=None, quiet=False, log=True):
+    def open_path(self, path, codec=None, quiet=False, log=True, locks=()):
         path = os.path.abspath(os.path.expanduser(path))
         for d in self.docs:
             if d.buf.path and os.path.abspath(d.buf.path) == path:
@@ -396,10 +407,11 @@ class App:
             if os.path.isdir(path):
                 p = self.ui.file_dialog(_("Open file"), path)
                 return self.open_path(p) if p else None
-            if log and books.is_book_path(path):
+            sealed = crypt.is_encrypted_file(path)
+            if log and books.is_book_path(syntax.without_age(path) if sealed else path):
                 self.read_book_file(path)
                 return None
-            if log and codec is None and is_binary(path):
+            if log and codec is None and not sealed and is_binary(path):
                 if not self.docs:
                     self.new_doc()          # the dialog needs a background
                 r = self.ui.confirm(_("Open"), _("\"%s\" looks like a binary file.") % os.path.basename(path),
@@ -411,6 +423,11 @@ class App:
                     self.hex_view_file(path)
                     return None
             try:
+                buf.load(path, codec, lambda data: self._unlock(data, buf.name, locks))
+            except crypt.CryptError as e:
+                r = self._cannot_decrypt(path, codec, e)
+                if r != "text":
+                    return r
                 buf.load(path, codec)
             except (OSError, LookupError) as e:
                 self.ui.message(_("Error"), _("Cannot open file:\n%s\n%s") % (path, e), error=True)
@@ -480,7 +497,8 @@ class App:
                 self.state.bookmarks.pop(path, None)
 
     # ================================================================ saving
-    def save_doc(self, doc=None, path=None):
+    def save_doc(self, doc=None, path=None, unprotect=False):
+        """unprotect: the user has asked to write the encrypted file as open text."""
         doc = doc or self.doc
         buf = doc.buf
         if path is None and buf.path is None:
@@ -497,7 +515,7 @@ class App:
                 default=1, cancel=False):
             return False
         try:
-            buf.encode()
+            data = buf.encode()
         except UnicodeEncodeError as e:
             bad = e.object[e.start:e.end]
             r = self.ui.confirm(_("Encoding"),
@@ -507,8 +525,21 @@ class App:
             if not r:
                 return False
             buf.encoding = "utf-8"
+            data = buf.encode()
+        if buf.lock is None and not unprotect and not crypt.is_encrypted(data) \
+                and crypt.is_encrypted_file(target) and not self.ui.confirm(
+                _("Encrypted file"), _("\"%s\" is encrypted on the disk.\nReplace it with text that anyone can read?")
+                % os.path.basename(target), default=1, cancel=False):
+            return False
+        del data
+        if buf.lock is not None and not buf.lock.ready:
+            self._busy(_("Encrypting..."))
         try:
             buf.save(target, backup=self.cfg["backup"])
+        except crypt.CryptError as e:
+            self.msg = None
+            self.ui.message(_("Write error"), _("The file was not saved.") + "\n" + str(e), error=True)
+            return False
         except OSError as e:
             r = self.ui.confirm(_("Write error"), _("Cannot save file:\n%s\n%s\n\nSave under another name?")
                                 % (target, e.strerror or e), ((_("&Yes"), True), (_("&No"), False)), cancel=False)
@@ -521,7 +552,8 @@ class App:
         self._drop_autosave(doc)
         if path:
             doc.lang = syntax.detect(target, buf.lines[0] if buf.lines else "")
-        self.message(_("Saved: %s  (%d lines, %s)") % (buf.name, len(buf.lines),
+        self.message((_("Saved: %s  (%d lines, %s)") if buf.lock is None else
+                      _("Saved with a password: %s  (%d lines, %s)")) % (buf.name, len(buf.lines),
                                                       encodings.short_name(buf.encoding)))
         if os.path.abspath(target) == os.path.abspath(config.keys_path()):
             self._reload_keys()
@@ -544,6 +576,202 @@ class App:
                                    % os.path.basename(path), cancel=False):
                 return False
         return self.save_doc(doc, path)
+
+    # ================================================================ encrypted files
+    def _busy(self, text):
+        """Show a message before work that takes a noticeable time."""
+        self.message(text)
+        self.draw(show_cursor=False)
+        self.ui.refresh()
+
+    def _password_form(self, title, text, new=False):
+        """Ask for a password. It never gets into a macro or into the history."""
+        if not self.docs:
+            self.new_doc()              # the dialog needs a background
+
+        def note(values):
+            pw = values["password"]
+            if not pw:
+                return ""
+            if new and values["again"] and values["again"] != pw:
+                return _("The passwords are different")
+            if any(ord(ch) > 126 for ch in pw):     # typed in the wrong keyboard layout?
+                return _("Characters: %d, not only Latin") % len(pw)
+            return _("Characters: %d") % len(pw)
+
+        fields = [{"type": "edit", "name": "password", "label": _("Password:"), "secret": "show"}]
+        if new:
+            fields.append({"type": "edit", "name": "again", "label": _("The same again:"), "secret": "show"})
+        fields.append({"type": "check", "name": "show", "label": _("&Show the password"), "value": False})
+        self.keys.stop()                # a macro must not type into this dialog
+        self.keys.private = True
+        try:
+            return self.ui.form(title, fields, text=text, note=note)
+        finally:
+            self.keys.private = False
+
+    def _unlock(self, data, name, locks=()):
+        """Decrypt with one of the known locks or with a password typed now: (data, Lock)."""
+        crypt.describe(data)            # a file that cannot be opened is reported before asking
+        crypt.require()
+        known = [k for k in locks if k is not None] + (self._start_locks or [])
+        ask = _("\"%s\" is protected by a password.") % name
+        text = ask
+        while True:
+            if known:
+                attempt = known.pop(0).open
+            else:
+                r = self._password_form(_("Password"), text)
+                if r is None:
+                    raise crypt.CryptError("cancel", _("Not opened: %s") % name)
+                if not r["password"]:
+                    continue
+                text = _("Wrong password. Check the keyboard layout and Caps Lock.") + "\n" + ask
+
+                def attempt(d, pw=r["password"]):
+                    return crypt.unlock(d, pw)
+            if self.panes:
+                self._busy(_("Checking the password..."))
+            try:
+                plain, lock = attempt(data)
+            except crypt.CryptError as e:
+                if e.kind == "password":
+                    continue
+                raise
+            finally:
+                self.msg = None
+            lock.prepare()
+            if self._start_locks is not None:
+                self._start_locks.insert(0, lock)
+                del self._start_locks[3:]       # each one takes time to try
+            return plain, lock
+
+    def _load(self, buf, path, codec=None, locks=()):
+        """Buffer.load() for any file; False if it is encrypted and was not opened."""
+        try:
+            buf.load(path, codec, lambda data: self._unlock(data, os.path.basename(path), locks))
+        except crypt.CryptError as e:
+            self._tell(path, e)
+            return False
+        return True
+
+    def _tell(self, path, e):
+        if e.kind == "cancel":
+            self.message(str(e), error=True)
+        else:
+            self.ui.message(_("Encrypted file"), "%s\n%s" % (os.path.basename(path), e), error=True)
+
+    def _cannot_decrypt(self, path, codec, e):
+        """Opening an encrypted file has failed. Return a document with what could be saved,
+        "text" to open the file as it is, or None."""
+        name = os.path.basename(path)
+        if e.kind == "cancel":
+            self.message(str(e), error=True)
+            return None
+        if not self.docs:
+            self.new_doc()
+        if e.kind == "damaged" and e.plain:
+            if not self.ui.confirm(_("Encrypted file"), "%s\n%s\n\n%s" % (name, e, _(
+                    "Open the undamaged part as a new document? The file itself will not be changed.")),
+                    cancel=False):
+                return None
+            buf = Buffer()
+            buf.set_data(e.plain, codec)
+            buf.lock = e.lock           # still secret: saved with the same password
+            buf.saved_id = -1
+            d = Document(buf, self.settings)
+            d.lang = syntax.detect(path, buf.lines[0])
+            self._add_doc(d)
+            self.message(_("This is a part of %s, save it under a new name") % name, error=True)
+            return d
+        r = self.ui.confirm(_("Encrypted file"), "%s\n%s" % (name, e),
+                            ((_("&Hex view"), "hex"), (_("As &text"), "text"), (_("&Cancel"), None)),
+                            default=2, cancel=None)
+        if r == "hex":
+            self.hex_view_file(path)
+            return None
+        return r
+
+    def cmd_password(self):
+        """Protect the file with a password, change the password or remove it."""
+        d = self.doc
+        try:
+            crypt.require()
+        except crypt.CryptError as e:
+            self.ui.message(_("Encryption"), str(e), error=True)
+            return
+        if d.buf.lock is not None:
+            i = self.ui.choose(_("Encrypted file"), [_("Change the password..."), _("Remove the password...")],
+                               width=44, hint=d.buf.lock.about())
+            if i is None:
+                return
+            if i == 1:
+                return self._remove_password(d)
+        self._set_password(d)
+
+    def _set_password(self, d):
+        b = d.buf
+        old = b.lock
+        about = _("The file is saved encrypted right away, and ded will ask for the password to open it.\n"
+                  "If you forget the password, nobody can restore the text.")
+        text = about
+        while True:
+            r = self._password_form(_("New password"), text, new=True)
+            if r is None:
+                return
+            pw = r["password"]
+            if not pw:
+                continue
+            if pw != r["again"]:
+                text = _("The passwords are different, type them again.") + "\n" + about
+                continue
+            if len(pw) < 8 and not self.ui.confirm(
+                    _("New password"), _("A password this short can be guessed quickly.\nUse it anyway?"),
+                    default=1, cancel=False):
+                continue
+            break
+        b.lock = crypt.Lock(pw, old.work if old else 0, old.armored if old else False)
+        try:
+            done = self.save_doc(d)
+        except BaseException:
+            b.lock = old
+            raise
+        if not done:
+            b.lock = old
+            self.message(_("The password was not set"), error=True)
+            return
+        self._drop_old_copies(b.path, old is not None)
+
+    def _remove_password(self, d):
+        if not self.ui.confirm(_("Remove the password"),
+                               _("The file will be saved as text that anyone can read. Continue?"),
+                               default=1, cancel=False):
+            return
+        lock, d.buf.lock = d.buf.lock, None
+        try:
+            done = self.save_doc(d, unprotect=True)
+        except BaseException:
+            d.buf.lock = lock
+            raise
+        if not done:
+            d.buf.lock = lock
+
+    def _drop_old_copies(self, path, changed):
+        """Copies next to the file that can be read without the new password."""
+        names = [os.path.realpath(path) + "~", path + ".ded-recover"]
+        old = [n for n in names if os.path.isfile(n) and (changed or not crypt.is_encrypted_file(n))]
+        if old and self.ui.confirm(_("Old copies"), _("These copies do not need the new password:\n%s\nDelete them?")
+                                   % "\n".join(os.path.basename(n) for n in old), cancel=False):
+            for n in old:
+                try:
+                    os.unlink(n)
+                except OSError as e:
+                    self.ui.message(_("Error"), "%s\n%s" % (n, e.strerror or e), error=True)
+
+    def _may_leave(self, title):
+        """Text of an encrypted file is about to be written somewhere else."""
+        return self.doc.buf.lock is None or self.ui.confirm(
+            title, _("The new file will not have a password. Continue?"), default=1, cancel=False)
 
     # ================================================================ messages
     def message(self, text, error=False):
@@ -978,6 +1206,8 @@ class App:
         if self.cfg["show_whitespace"] and d.c < len(d.lines[d.r]):
             parts.append((" U+%04X " % ord(d.lines[d.r][d.c]), p["status"], 3))
         parts.append((" " + encodings.short_name(b.encoding) + " ", p["status"], 3))
+        if b.lock is not None:
+            parts.append((_(" CRYPT "), p["status_acc"], 1))
         parts.append((" " + {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}[b.eol] + " ", p["status"], 5))
         parts.append((_(" OVR ") if d.overwrite else _(" INS "), p["status"], 2))
         if self.settings.auto_wrap:
@@ -1052,6 +1282,7 @@ class App:
     def _dispatch(self, k):
         if self.recording is not None:
             self._rec_mark = len(self.recording) - 1    # where the keys of this command start
+            self._rec_private = self._rec_private or self.doc.buf.lock is not None
         self.prev_cmd, self.last_cmd = self.last_cmd, None
         if self.msg and time.monotonic() - self.msg_time > 0.3:
             self.msg = None
@@ -1413,7 +1644,7 @@ class App:
                 (_("&Recent files..."), "", "recent"), (_("&Journal of files..."), "", "journal"), None,
                 (_("Open &book..."), "", "open_book"), (_("Read as boo&k"), "S-F3", "read_book"), None,
                 (_("&Save"), "F2", "save"), (_("Save &as..."), "S-F2", "save_as"),
-                (_("Sa&ve all"), "", "save_all"), None,
+                (_("Sa&ve all"), "", "save_all"), (_("Encr&ypt with password..."), "", "password"), None,
                 (_("&Encoding for saving..."), "", "set_encoding"),
                 (_("Re&load with encoding..."), "", "reload_encoding"),
                 (_("Line en&dings (LF/CRLF)..."), "", "set_eol"), None,
@@ -1549,7 +1780,7 @@ class App:
             "toggle_spell": c["spell_check"], "toggle_session": c["restore_session"],
             "toggle_autosave": c["autosave"], "macro_record": self.recording is not None,
             "toggle_ruler": c["ruler"], "toggle_autocorrect": c["autocorrect"],
-            "filter": self.doc.buf.filter is not None,
+            "filter": self.doc.buf.filter is not None, "password": self.doc.buf.lock is not None,
         }.get(cmd)
 
     def run_menu(self, mi, item=None):
@@ -1815,7 +2046,8 @@ class App:
                                               cancel=False):
             return
         pos = self.doc.cursor
-        b.load(b.path, c)
+        if not self._load(b, b.path, c, [b.lock]):
+            return
         self.doc.clear_sel()
         self.doc.set_cursor(*pos)
         self.message(_("Reloaded as %s") % encodings.display_name(c))
@@ -1837,7 +2069,8 @@ class App:
             return
         try:
             tmp = Buffer()
-            tmp.load(path)
+            if not self._load(tmp, path):
+                return
         except OSError as e:
             self.ui.message(_("Error"), str(e), error=True)
             return
@@ -1848,6 +2081,8 @@ class App:
         text, _x = self.doc.sel_text()
         if not text:
             self.message(_("No block selected"), error=True)
+            return
+        if not self._may_leave(_("Write block")):
             return
         d = os.path.dirname(self.doc.buf.path) if self.doc.buf.path else os.getcwd()
         path = self.ui.file_dialog(_("Write block to file"), d, must_exist=False)
@@ -1877,10 +2112,11 @@ class App:
             size = len(b.encode())
         except UnicodeEncodeError:
             size = len(b.text().encode("utf-8", "surrogateescape"))
+        about = "" if b.lock is None else "\n" + _("Encryption: %s") % b.lock.about()
         self.ui.message(_("Statistics"),
                         _("Lines: %d\nWords: %d\nCharacters: %d\nWithout spaces: %d\nSize: %d bytes\nEncoding: %s")
                         % (lines, words, chars, sum(1 for ch in b.text() if not ch.isspace()), size,
-                           encodings.display_name(b.encoding)))
+                           encodings.display_name(b.encoding)) + about)
 
     def cmd_close(self):
         self.close_doc()
@@ -2125,12 +2361,16 @@ class App:
                            "value": s["backward"]})
         return fields
 
+    def _add_history(self, key, value):
+        """What is looked for in an encrypted file must not be written to state.json."""
+        self.state.add_history(key, value, private=any(d.buf.lock is not None for d in self.docs))
+
     def cmd_find(self):
         r = self.ui.form(_("Find"), self._search_fields())
         if not r or not r["query"]:
             return
         self.search.update(r)
-        self.state.add_history("find", r["query"])
+        self._add_history("find", r["query"])
         self._find(self.search["backward"])
 
     def _find(self, backward):
@@ -2157,8 +2397,8 @@ class App:
         if not r or not r["query"]:
             return
         self.search.update(r)
-        self.state.add_history("find", r["query"])
-        self.state.add_history("replace", r["replace"])
+        self._add_history("find", r["query"])
+        self._add_history("replace", r["replace"])
         pat = self._pattern()
         if pat is None:
             return
@@ -2546,6 +2786,12 @@ class App:
             self._autosave_all()
 
     # --- autosave
+    @staticmethod
+    def _copy_data(doc):
+        """The unsaved text for a recovery copy, encrypted if the file is."""
+        data = doc.buf.text().encode("utf-8", "surrogateescape")
+        return data if doc.buf.lock is None else doc.buf.lock.seal_copy(data)
+
     def _autosave_dir(self):
         return os.path.join(config.state_dir(), "autosave")
 
@@ -2567,35 +2813,60 @@ class App:
                 os.makedirs(d, mode=0o700, exist_ok=True)
                 base = os.path.join(d, self._autosave_id(doc))
                 # the text may be private: other users must not be able to read the copy
-                write_private(base + ".txt.tmp", doc.buf.text().encode("utf-8", "surrogateescape"))
-                os.replace(base + ".txt.tmp", base + ".txt")
+                ext, other = (".txt", ".age") if doc.buf.lock is None else (".age", ".txt")
+                write_private(base + ext + ".tmp", self._copy_data(doc))
+                os.replace(base + ext + ".tmp", base + ext)
+                if os.path.exists(base + other):
+                    os.unlink(base + other)
                 with open(base + ".json", "w", encoding="utf-8") as f:
                     json.dump({"path": doc.buf.path and os.path.abspath(doc.buf.path),
                                "time": time.time(), "encoding": doc.buf.encoding}, f)
                 doc._autosaved = version
+            except crypt.CryptError as e:
+                self.message(str(e), error=True)
             except OSError:
                 pass
 
     def _drop_autosave(self, doc):
-        base = os.path.join(self._autosave_dir(), self._autosave_id(doc))
-        for ext in (".txt", ".json"):
+        self._unlink_copy(os.path.join(self._autosave_dir(), self._autosave_id(doc)))
+        doc._autosaved = None
+
+    @staticmethod
+    def _unlink_copy(base):
+        for ext in (".txt", ".age", ".json"):
             try:
                 os.unlink(base + ext)
             except OSError:
                 pass
-        doc._autosaved = None
+
+    def _read_copy(self, base, name, lock=None):
+        """(text, its lock or None, time) of a recovery copy; None if there is none or it stays closed."""
+        found = [base + ext for ext in (".txt", ".age") if os.path.exists(base + ext)]
+        if not found:
+            return None
+        try:
+            path = max(found, key=os.path.getmtime)
+            with open(path, "rb") as f:
+                data = f.read()
+            when = os.path.getmtime(path)
+        except OSError:
+            return None
+        used = None
+        if path.endswith(".age"):
+            try:
+                data, used = self._unlock(data, _("Unsaved copy of %s") % name, [lock])
+            except crypt.CryptError as e:
+                self.message(str(e), error=True)
+                return None
+        return data.decode("utf-8", "surrogateescape"), used, when
 
     def _offer_autosave(self, doc):
         """If a newer unsaved copy of the file was left after a crash, offer it."""
         base = os.path.join(self._autosave_dir(), self._autosave_id(doc))
-        if not os.path.exists(base + ".txt"):
+        found = self._read_copy(base, doc.buf.name, doc.buf.lock)
+        if found is None:
             return
-        try:
-            with open(base + ".txt", encoding="utf-8", newline="", errors="surrogateescape") as f:
-                text = f.read()
-            when = os.path.getmtime(base + ".txt")
-        except OSError:
-            return
+        text, lock, when = found
         if text == doc.buf.text():
             self._drop_autosave(doc)
             return
@@ -2604,6 +2875,8 @@ class App:
                            % (doc.buf.name, time.strftime("%d.%m.%Y %H:%M", time.localtime(when))),
                            cancel=False):
             doc.set_text(text)
+            if doc.buf.lock is None:
+                doc.buf.lock = lock
             self.message(_("Restored unsaved changes (Ctrl+Z to undo)"))
         else:
             self._drop_autosave(doc)
@@ -2611,7 +2884,7 @@ class App:
     def _recover_untitled(self):
         d = self._autosave_dir()
         try:
-            names = [n for n in os.listdir(d) if n.startswith("untitled-") and n.endswith(".txt")]
+            names = [n for n in os.listdir(d) if n.startswith("untitled-") and n.endswith((".txt", ".age"))]
         except OSError:
             return
         if not names:
@@ -2620,20 +2893,15 @@ class App:
         if not self.ui.confirm(_("Recovery"), _("Found %d unsaved untitled document(s) from the last session.\n"
                                                 "Restore them?") % len(names), cancel=False):
             for n in names:
-                for ext in (".txt", ".json"):
-                    try:
-                        os.unlink(os.path.join(d, n[:-4] + ext))
-                    except OSError:
-                        pass
+                self._unlink_copy(os.path.join(d, n[:-4]))
             return
         for n in sorted(names):
-            try:
-                with open(os.path.join(d, n), encoding="utf-8", newline="",
-                          errors="surrogateescape") as f:
-                    text = f.read()
-            except OSError:
+            found = self._read_copy(os.path.join(d, n[:-4]), _("Untitled"))
+            if found is None:
                 continue
+            text, lock, _when = found
             doc = Document(Buffer(), self.settings)
+            doc.buf.lock = lock
             doc._auto_id = n[:-4]
             doc._begin("edit")
             doc.buf.insert(0, 0, text)
@@ -2648,16 +2916,15 @@ class App:
         saved = sess.get("files")
         saved = saved if isinstance(saved, list) else []
         files = [f for f in saved if isinstance(f, str) and os.path.isfile(f)]
-        for f in files:
-            self.open_path(f, quiet=True, log=False)
-        if files:
+        opened = [f for f in files if self.open_path(f, quiet=True, log=False) is not None]
+        if opened:
             act = sess.get("active", 0)
             active = saved[act] if isinstance(act, int) and 0 <= act < len(saved) else None
             for d in self.docs:
                 if d.buf.path == active:
                     self.show_doc(d)
                     break
-            self.message(_("Session restored: %d file(s)") % len(files))
+            self.message(_("Session restored: %d file(s)") % len(opened))
 
     # --- file changed outside
     @staticmethod
@@ -2683,9 +2950,9 @@ class App:
                     self.message(_("File \"%s\" was deleted or moved on disk") % b.name, error=True)
                 continue
             d._gone = False
-            if mt == b.mtime:
+            if mt in (b.mtime, getattr(d, "_not_loaded", None)):
                 continue
-            b.mtime = mt
+            before, b.mtime = b.mtime, mt
             if b.modified:
                 self.draw()
                 if not self.ui.confirm(_("File changed"),
@@ -2696,15 +2963,25 @@ class App:
                     continue
             if self.reload_doc(d):
                 self.message(_("Reloaded \"%s\": changed on disk") % b.name)
+                if b.lock is not None and b.disk_lock is None:
+                    self.message(_("\"%s\" is no longer encrypted on the disk. F2 encrypts it again") % b.name,
+                                 error=True)
+            else:           # do not ask again, but do not let saving replace it silently
+                b.mtime, d._not_loaded = before, mt
 
     def reload_doc(self, d):
         """Reload the file from disk without losing the undo history."""
         b = d.buf
         tmp = Buffer()
         try:
-            tmp.load(b.path, b.encoding)
+            tmp.load(b.path, b.encoding, lambda data: self._unlock(data, b.name, [b.lock]))
+        except crypt.CryptError as e:
+            self._tell(b.path, e)
+            return False
         except (OSError, LookupError):
             return False
+        b.disk_lock = tmp.lock
+        b.lock = tmp.lock or b.lock     # stays protected if another program has written open text
         d.clear_sel()
         d.set_text(tmp.text())
         b.eol, b.big_endian = tmp.eol, tmp.big_endian
@@ -2769,15 +3046,20 @@ class App:
             if self.keys.playing:
                 return
             self.recording = []
+            self._rec_private = False
             self.message(_("Recording macro... Alt+M stops"))
         else:
             keys = [k for k in self.recording[:max(0, self._rec_mark)]
                     if self.bind.get(k) not in ("macro_record", "macro_play", "macro_play_n")]
             self.recording = None
-            self.state.macro = [list(k) if isinstance(k, tuple) else k for k in keys]
+            self._macro = keys if self._rec_private else None
+            if not self._rec_private:
+                self.state.macro = [list(k) if isinstance(k, tuple) else k for k in keys]
             self.message(_("Macro recorded: %d keys (Alt+P plays)") % len(keys))
 
     def _macro_keys(self):
+        if self._macro is not None:
+            return self._macro
         return [tuple(k) if isinstance(k, list) else k for k in self.state.macro]
 
     def cmd_macro_play(self, times=1):
@@ -2808,7 +3090,7 @@ class App:
         if not r or not r["query"]:
             return
         self.search.update(r)
-        self.state.add_history("find", r["query"])
+        self._add_history("find", r["query"])
         pat = self._pattern()
         if pat is None:
             return
@@ -3029,6 +3311,8 @@ class App:
         d = self.doc
         base = os.path.splitext(d.buf.path)[0] if d.buf.path else os.path.join(os.getcwd(), "document")
         start = os.path.dirname(base)
+        if not self._may_leave(title):
+            return
         path = self.ui.file_dialog(title, start, os.path.basename(base) + ext, must_exist=False)
         if not path:
             return
@@ -3238,7 +3522,7 @@ class App:
                                   expr, history=self.state.get_history("calc"))
             if not expr:
                 return
-            self.state.add_history("calc", expr)
+            self._add_history("calc", expr)
             try:
                 v, comma = calc.evaluate(expr)
                 res = calc.fmt(v, comma)
@@ -3251,7 +3535,7 @@ class App:
         pad = CalcPad(self.ui, expr, self.state.get_history("calc"))
         r = pad.run()
         for e in pad.used:
-            self.state.add_history("calc", e)
+            self._add_history("calc", e)
         if r is None:
             return
         action, res = r
@@ -3278,7 +3562,7 @@ class App:
             return
         without = r.pop("without")
         self.search.update(r)
-        self.state.add_history("find", r["query"])
+        self._add_history("find", r["query"])
         pat = self._pattern()
         if pat is None:
             return
@@ -3362,7 +3646,8 @@ class App:
             return None
         buf = Buffer(path)
         try:
-            buf.load(path)
+            if not self._load(buf, path):
+                return None
         except (OSError, LookupError) as e:
             self.ui.message(_("Error"), _("Cannot open file:\n%s\n%s") % (path, e), error=True)
             return None
@@ -3388,7 +3673,7 @@ class App:
         if d in self.docs:
             self.show_doc(d)
         else:
-            d = self.open_path(d.buf.path, d.buf.encoding, log=False)
+            d = self.open_path(d.buf.path, d.buf.encoding, log=False, locks=[d.buf.lock])
         if d is not None:
             d.goto_line(line + 1)
 
@@ -3504,6 +3789,16 @@ class App:
     def read_book_file(self, path, codec=None, data=None, name=None):
         if not self.docs:
             self.new_doc()                  # dialogs need a background
+        if data is None and crypt.is_encrypted_file(path):
+            try:
+                with open(path, "rb") as f:
+                    data = self._unlock(f.read(), os.path.basename(path))[0]
+            except crypt.CryptError as e:
+                return self._tell(path, e)
+            except OSError as e:
+                self.ui.message(_("Error"), _("Cannot open file:\n%s\n%s") % (path, e), error=True)
+                return
+            name = syntax.without_age(path)
         self.message(_("Opening the book..."))
         self.draw(show_cursor=False)
         self.ui.refresh()
@@ -3533,10 +3828,10 @@ class App:
 
     def cmd_read_book(self):
         b = self.doc.buf
-        if b.path and os.path.isfile(b.path) and not b.modified:
+        if b.path and os.path.isfile(b.path) and not b.modified and b.lock is None:
             return self.read_book_file(b.path, b.encoding)
         text = "\n".join(self.doc.lines)
-        name = b.name if b.path else "untitled.txt"
+        name = syntax.without_age(b.name) if b.path else "untitled.txt"
         self.read_book_file(b.path, "utf-8", data=text.encode("utf-8", "surrogateescape"), name=name)
 
     def hex_view_file(self, path):
@@ -3625,6 +3920,7 @@ FEATURES = [
     ("folding", N_("&Folding of sections"), {"toggle_fold", "fold_all"}),
     ("compare", N_("&Comparing two texts"), {"compare"}),
     ("journal", N_("&Journal of files you save"), {"journal"}),
+    ("encryption", N_("&Encryption with a password"), {"password"}),
 ]
 # these commands move lines past each other or join them, so nothing may be hidden in between
 NEED_ALL_LINES = {"line_up", "line_down", "sort", "sort_rev", "format_para", "format_para_justify",
@@ -3678,6 +3974,24 @@ def _split_mods(k):
     return mods, k
 
 
+def _check_files(paths):
+    """ded --check: 0 if all the files can be read, 1 if not."""
+    last = [""]
+
+    def ask(about):
+        text = _("Password (%s): ") % about if not last[0] else _("Password (%s), Enter - the same: ") % about
+        last[0] = getpass.getpass(text) or last[0]
+        return last[0]
+
+    bad = 0
+    for path in paths:
+        print(path)
+        ok, text = crypt.check(path, ask)
+        print("  " + text)
+        bad += not ok
+    return 1 if bad else 0
+
+
 def main(argv=None):
     set_language(config.load_config()["language"])
     ap = argparse.ArgumentParser(prog="ded", description=_("Dornix Editor (ded) - a fast console text editor."))
@@ -3686,6 +4000,8 @@ def main(argv=None):
     ap.add_argument("-r", "--read", action="store_true",
                     help=_("open the files in reading mode (FB2, EPUB, DOCX, ODT, TXT, HTML, Markdown)"))
     ap.add_argument("-d", "--diff", action="store_true", help=_("compare two files side by side"))
+    ap.add_argument("--check", action="store_true",
+                    help=_("check encrypted files: ask for the password, read everything, change nothing"))
     ap.add_argument("-V", "--version", action="version", version="ded " + __version__)
     args = ap.parse_args(argv)
     if args.encoding:
@@ -3695,6 +4011,10 @@ def main(argv=None):
             ap.error(_("unknown encoding: %s") % args.encoding)
     if args.diff and len(args.files) != 2:
         ap.error(_("--diff needs two files"))
+    if args.check:
+        if not args.files:
+            ap.error(_("--check needs a file"))
+        sys.exit(_check_files(args.files))
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         sys.stderr.write(_("ded: a terminal is required\n"))
         sys.exit(1)

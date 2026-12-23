@@ -138,9 +138,14 @@ def _compiled(lang):
     return rx
 
 
+def without_age(path):
+    """notes.txt.age is an encrypted notes.txt."""
+    return path[:-4] if path.lower().endswith(".age") else path
+
+
 def detect(path, first_line=""):
     if path:
-        base = os.path.basename(path).lower()
+        base = os.path.basename(without_age(path)).lower()
         if base in ("makefile", "dockerfile"):
             return "shell"
         if base.startswith(".") and base[1:] in ("bashrc", "profile", "zshrc", "bash_profile"):
@@ -167,7 +172,7 @@ def is_prose(path):
     table or a settings file only because its type is not known here."""
     if not path:
         return True
-    folder, base = os.path.split(os.path.splitdrive(os.path.abspath(path))[1].replace("\\", "/"))
+    folder, base = os.path.split(os.path.splitdrive(os.path.abspath(without_age(path)))[1].replace("\\", "/"))
     stem, ext = os.path.splitext(base.lower())
     if re.fullmatch(r"\.(?=.*[a-z])[a-z0-9_+~-]{1,12}", ext):      # not "letter of 12.05"
         return ext in (".txt", ".text", ".log")

@@ -6,7 +6,8 @@ import os
 import platform
 import sys
 
-from .i18n import N_
+from . import crypt
+from .i18n import N_, _
 
 
 def _win_mem():
@@ -130,6 +131,8 @@ def collect(scr=None):
             user = "?"
     rows.append((N_("User"), "%s@%s" % (user, platform.node())))
     rows.append((N_("Python"), "%s (%s)" % (platform.python_version(), platform.python_implementation())))
+    rows.append((N_("Encryption"), "age v1, cryptography %s" % crypt.VERSION if crypt.available()
+                 else _("not available")))
     if hasattr(curses, "ncurses_version"):
         rows.append((N_("ncurses"), ".".join(map(str, curses.ncurses_version))))
     term = os.environ.get("TERM", "?")

@@ -34,6 +34,7 @@ DEFAULTS = {
     "folding": True,
     "compare": True,
     "calc_buttons": True,
+    "encryption": True,
     "journal": False,           # off until asked for: it records where the user works
     "journal_exclude": [],
     "reader_justify": False,
@@ -153,6 +154,7 @@ class State:
     DICTS = ("positions", "bookmarks", "books")
 
     def __init__(self):
+        self._private = {}          # history that is never written to disk
         self._read(_load("state.json"))
 
     def _read(self, data):
@@ -198,8 +200,15 @@ class State:
     def position(self, path):
         return _pair(self.positions.get(os.path.abspath(path)))
 
-    def add_history(self, key, value):
+    def add_history(self, key, value, private=False):
+        """private: remember it only until the editor is closed."""
         if not value:
+            return
+        if private:
+            h = self._private.setdefault(key, [])
+            if value in h:
+                h.remove(value)
+            h.insert(0, value)
             return
         for hist in (self.history, self._added):
             if not isinstance(hist.get(key), list):
@@ -212,7 +221,9 @@ class State:
 
     def get_history(self, key):
         h = self.history.get(key)
-        return [v for v in h if isinstance(v, str)] if isinstance(h, list) else []
+        h = [v for v in h if isinstance(v, str)] if isinstance(h, list) else []
+        mine = self._private.get(key, [])
+        return mine + [v for v in h if v not in mine]
 
     def save(self):
         """Write the state, keeping what other ded windows saved in the meantime."""

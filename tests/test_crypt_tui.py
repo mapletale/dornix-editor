@@ -1,0 +1,113 @@
+"""Password-protected files in a real ded process in a pseudo-terminal."""
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+pytest.importorskip("pyte")
+if sys.platform == "win32":
+    pytest.skip("no pty on Windows", allow_module_level=True)
+
+from ded import crypt  # noqa: E402
+import test_tui  # noqa: E402
+from test_tui import ENTER, ESC, F2, F10, HOME, ROOT  # noqa: E402
+
+if not crypt.available():
+    pytest.skip("the cryptography library is not installed", allow_module_level=True)
+
+term = test_tui.term        # the fixture
+PW = "секрет 12345"
+TAB = "\t"
+
+
+def open_dialog(t):
+    t.keys(F10, "y")
+
+
+def test_protect_edit_and_reopen(term, tmp_path):
+    f = tmp_path / "diary.txt"
+    f.write_text("private words\n", encoding="utf-8")
+    (tmp_path / "diary.txt~").write_text("private words\n")
+    t = term(f)
+    t.wait_for("private words")
+    open_dialog(t)
+    t.wait_for("New password")
+    t.keys(PW, TAB, PW)
+    t.wait_for("not only Latin")
+    assert PW not in t.text() and "*" * len(PW) in t.text()
+    t.keys(ENTER)
+    t.wait_for("Delete them?")
+    t.keys("y")
+    t.wait_for("CRYPT")
+    assert not (tmp_path / "diary.txt~").exists()
+    t.keys("More ", F2)
+    t.wait_for("Saved with a password")
+    t.quit()
+    assert crypt.unlock(f.read_bytes(), PW)[0] == b"More private words\n"
+
+    t = term(f)
+    t.wait_for("is protected by a password")
+    t.keys("wrong", ENTER)
+    t.wait_for("Wrong password")
+    t.keys(PW, ENTER)
+    t.wait_for("More private words")
+    t.wait_for("CRYPT")
+    t.quit()
+    for p in tmp_path.rglob("*"):
+        assert not p.is_file() or b"private words" not in p.read_bytes()
+
+
+def test_cancel_and_small_window(term, tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_bytes(crypt.Lock(PW).seal(b"text"))
+    t = term(f, rows=10, cols=40)
+    t.wait_for("Password")
+    t.keys(ESC)
+    t.wait_for("Not opened")
+    open_dialog(t)
+    t.wait_for("The same again")
+    t.keys(ESC, wait=0.5)
+    t.quit()
+
+
+def test_closed_terminal_keeps_unsaved_text_encrypted(term, tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_bytes(crypt.Lock(PW).seal(b"text"))
+    t = term(f)
+    t.wait_for("Password")
+    t.keys(PW, ENTER)
+    t.wait_for("CRYPT")
+    t.keys(HOME, "Unsaved ")
+    os.close(t.fd)
+    _pid, t.exited = os.waitpid(t.pid, 0)
+    copies = list((tmp_path / "state" / "ded" / "autosave").iterdir())
+    assert sorted(p.suffix for p in copies) == [".age", ".json"]
+    assert not any(b"Unsaved" in p.read_bytes() for p in copies)
+    t = term(f)
+    t.wait_for("Password")
+    t.keys(PW, ENTER)
+    t.wait_for("Restore it?")
+    t.keys("y")
+    t.wait_for("Unsaved text")
+    t.keys(F2)
+    t.wait_for("Saved with a password")
+    t.quit()
+
+
+def test_check_from_the_command_line(tmp_path):
+    good, bad, plain = tmp_path / "good", tmp_path / "bad", tmp_path / "plain"
+    data = crypt.Lock("pw").seal(b"text")
+    good.write_bytes(data)
+    bad.write_bytes(data[:-3])
+    plain.write_text("open")
+
+    def check(*files):
+        return subprocess.run([sys.executable, "-W", "ignore", "-m", "ded", "--check"] + [str(f) for f in files],
+                              input=b"pw\n" * len(files), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=ROOT,
+                              env=dict(os.environ, XDG_CONFIG_HOME=str(tmp_path)), start_new_session=True)
+    r = check(good, plain)
+    assert r.returncode == 0 and b"OK, 4 bytes" in r.stdout and b"not encrypted" in r.stdout
+    r = check(good, bad)
+    assert r.returncode == 1 and b"[damaged]" in r.stdout

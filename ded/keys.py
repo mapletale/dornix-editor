@@ -188,6 +188,7 @@ class KeyReader:
 
     app = None
     playing = 0     # how many macro keys are still queued
+    private = False # a password is being typed: keep it out of the macro
 
     def read(self, timeout=-1):
         """Read one key. Return a name, ('Paste', text) or None."""
@@ -197,7 +198,7 @@ class KeyReader:
             return self.pending.popleft()
         k = self._read(timeout)
         rec = getattr(self.app, "recording", None)
-        if rec is not None and k is not None and k not in ("Mouse", "Resize"):
+        if rec is not None and not self.private and k is not None and k not in ("Mouse", "Resize"):
             rec.append(k)
         return k
 
