@@ -4,7 +4,9 @@ Nothing may be lost by that, and the status bar must say what has happened.
 """
 
 import os
+import signal
 import sys
+import time
 
 import pytest
 
@@ -94,8 +96,10 @@ def test_reload_with_encoding_keeps_changes_by_enter(term, tmp_path):
 
 
 def crash(t):
-    os.kill(t.pid, 1)
-    t.pump(1)
+    os.kill(t.pid, signal.SIGHUP)
+    end = time.time() + 10
+    while t.exited is None and time.time() < end:
+        t.pump(0.1)
     assert t.exited is not None
 
 
