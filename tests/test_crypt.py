@@ -291,7 +291,11 @@ def test_no_open_text_anywhere(make, tmp_path):
     for word in ("Тайный", "черновик", "ещё", PW):
         assert word.encode() not in raw and json.dumps(word)[1:-1].encode() not in raw
     assert app.state.get_history("find") == ["Тайный"]
-    assert unlock((tmp_path / "a.txt.ded-recover").read_bytes())[0].decode().count("ещё") == 1
+    copies = list((tmp_path / "state" / "autosave").glob("*.age"))
+    assert len(copies) == 1 and unlock(copies[0].read_bytes())[0].decode().count("ещё") == 1
+    # the same if that folder cannot be used
+    path = app._rescue(d)
+    assert unlock(open(path, "rb").read())[0].decode().count("ещё") == 1
 
 
 def test_recovery_after_a_crash(make, tmp_path):
@@ -300,6 +304,7 @@ def test_recovery_after_a_crash(make, tmp_path):
     app = make(PW)
     app.open_path(str(f)).insert_text("не сохранено ", "paste")
     app._autosave_all()
+    app.copies.close()
     app = make(PW, True)
     d = app.open_path(str(f))
     assert d.lines[0] == "не сохранено Тайный текст" and d.buf.lock is not None and d.buf.modified
@@ -378,6 +383,7 @@ def test_damaged_file_opens_in_part(make, tmp_path):
     assert f.read_bytes() == data[:-1000]
     # the part is kept after a crash too, encrypted
     app._autosave_all()
+    app.copies.close()
     app = make(True, PW)
     app._recover_untitled()
     assert app.doc.buf.lock is not None and app.doc.lines[0] == "line"

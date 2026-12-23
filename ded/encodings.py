@@ -136,6 +136,19 @@ def detect(data):
     return best or "latin-1"
 
 
+def detect_again(data, old):
+    """The codec of a file that was read as old and has been changed by another program."""
+    if data.startswith((codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return detect(data)
+    if old == "utf-8-sig":
+        old = "utf-8"           # the BOM is gone
+    now = detect(data)
+    if data.isascii() and not old.startswith("utf-16"):
+        return old
+    # between the 8-bit ones a guess may be wrong, and the old codec was right
+    return now if old.startswith("utf") or now.startswith("utf") else old
+
+
 def errors_for(codec):
     """The error handler that loses nothing: UTF-16 may hold halves of character pairs."""
     return "surrogatepass" if codec.startswith("utf-16") else "surrogateescape"
@@ -150,3 +163,22 @@ def decode(data, codec=None):
         return data.decode(codec, errors_for(codec)), codec
     except UnicodeDecodeError:      # utf-16 and the like do not support surrogateescape
         return data.decode(codec, errors="replace"), codec
+
+
+# every byte that these cannot read is kept by the error handler and written back
+_SAFE = {"utf-8", "utf-8-sig", "cp1251", "koi8_r", "cp866", "iso8859_5", "cp1252", "latin-1"}
+
+
+def lossless(data, text, codec):
+    """Would saving the text write the same bytes again (not counting a BOM)?"""
+    if codec in _SAFE:
+        return True
+    if codec == "utf-16" and data.startswith(codecs.BOM_UTF16_BE):
+        codec, data = "utf-16-be", data[2:]
+    try:
+        again = text.encode(codec, errors_for(codec))
+    except (UnicodeError, LookupError):
+        return False
+    if again == data:
+        return True
+    return codec == "utf-16" and again[2:] == data

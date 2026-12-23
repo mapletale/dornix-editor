@@ -609,6 +609,32 @@ RU = {    '  [%d lines]': '  [строк: %d]',
     'Enter - save  Backspace - up  Esc - cancel  ~ - home':
         'Enter - сохранить  Backspace - вверх  Esc - отмена  ~ - домой',
     'Not reloaded, your changes are kept': 'Не перечитан, ваши правки целы',
+    'ded has stopped. Unsaved text is kept, start ded again to restore it.':
+        'ded остановлен. Несохранённый текст сохранён в копии, запустите ded снова, чтобы вернуть его.',
+    'ded could not write the unsaved text anywhere: %s':
+        'ded не смог никуда записать несохранённый текст: %s',
+    'Not all of it is %s, saving will ask': 'Не всё в %s, при записи ded спросит',
+    '"%s" is not on the disk any more.\nSave the text again?':
+        'Файла "%s" больше нет на диске.\nЗаписать текст заново?',
+    '"%s" has bytes that cannot be read as %s.\nSaving will change them for good. Save anyway?':
+        'В "%s" есть байты, которые нельзя прочесть как %s.\nЗапись изменит их безвозвратно. Всё равно сохранить?',
+    'The text has a broken character (half of a pair).\nChoose UTF-16 in Save with encoding, or delete it.':
+        'В тексте есть повреждённый символ (половина пары).\nВыберите UTF-16 в «Сохранить в кодировке» или удалите его.',
+    'The disk has failed while writing, and the file is damaged now:\n%s\n%s\n\nThe text is safe in ded. Save it under another name?':
+        'Сбой диска при записи, файл сейчас повреждён:\n%s\n%s\n\nТекст цел в ded. Сохранить его под другим именем?',
+    'Saved, but without a backup copy: %s': 'Сохранён, но без резервной копии: %s',
+    'This is the text itself, type another name': 'Это сам текст, введите другое имя',
+    'NOT saved: %d, saved: %d': 'НЕ сохранено: %d, сохранено: %d',
+    'Nothing was written. The encoding of the file (%s) does not have the character "%s".':
+        'Ничего не записано. В кодировке файла (%s) нет символа "%s".',
+    'This is not a text file, or its encoding is unknown.':
+        'Это не текстовый файл, или его кодировка неизвестна.',
+    'This is not an ordinary file': 'Это не обычный файл',
+    'No recovery copy: %s': 'Нет копии на случай сбоя: %s',
+    'Another ded window has unsaved changes here': 'В другом окне ded есть несохранённые правки',
+    'Unsaved copies of other files: %s': 'Несохранённые копии других файлов: %s',
+    'Unsaved changes were found in files that are not open:\n%s\nOpen and restore them?':
+        'Найдены несохранённые правки в файлах, которые сейчас не открыты:\n%s\nОткрыть и восстановить их?',
     'Not saved: %s': 'Не сохранён: %s',
     'Nothing found, Backspace - back': 'Не найдено, Backspace - назад',
     'Nothing has changed yet. Type a longer password.':
@@ -621,7 +647,6 @@ RU = {    '  [%d lines]': '  [строк: %d]',
     'The old password stays': 'Остался прежний пароль',
     'Password removed, the file is open text': 'Пароль снят, файл не зашифрован',
     'The unsaved copies were deleted': 'Несохранённые копии удалены',
-    'Unsaved copy kept until you edit the file': 'Копия хранится до правки файла',
     'The unsaved copy was deleted': 'Несохранённая копия удалена',
     'There is no such offset: %s': 'Нет такого смещения: %s',
     'There is no such page: %s': 'Нет такой страницы: %s',
@@ -1222,6 +1247,33 @@ FR = {    '  [%d lines]': '  [%d lignes]',
     'Enter - save  Backspace - up  Esc - cancel  ~ - home':
         'Entrée - enregistrer  Retour - haut  Échap - annuler  ~ - accueil',
     'Not reloaded, your changes are kept': 'Non rechargé, vos changements restent',
+    'ded has stopped. Unsaved text is kept, start ded again to restore it.':
+        "ded s'est arrêté. Le texte non enregistré est gardé, relancez ded pour le restaurer.",
+    'ded could not write the unsaved text anywhere: %s':
+        "ded n'a pu écrire nulle part le texte non enregistré : %s",
+    'Not all of it is %s, saving will ask': "Pas entièrement en %s, ded demandera avant d'enregistrer",
+    '"%s" is not on the disk any more.\nSave the text again?':
+        '"%s" n\'est plus sur le disque.\nEnregistrer le texte à nouveau ?',
+    '"%s" has bytes that cannot be read as %s.\nSaving will change them for good. Save anyway?':
+        '"%s" contient des octets illisibles en %s.\nL\'enregistrement les changera définitivement. Enregistrer quand même ?',
+    'The text has a broken character (half of a pair).\nChoose UTF-16 in Save with encoding, or delete it.':
+        "Le texte contient un caractère cassé (la moitié d'une paire).\nChoisissez UTF-16 dans Enregistrer avec l'encodage, ou supprimez-le.",
+    'The disk has failed while writing, and the file is damaged now:\n%s\n%s\n\nThe text is safe in ded. Save it under another name?':
+        "Le disque a échoué pendant l'écriture, le fichier est endommagé :\n%s\n%s\n\nLe texte est intact dans ded. L'enregistrer sous un autre nom ?",
+    'Saved, but without a backup copy: %s': 'Enregistré, mais sans copie de secours : %s',
+    'This is the text itself, type another name': "C'est le texte lui-même, tapez un autre nom",
+    'NOT saved: %d, saved: %d': 'NON enregistrés : %d, enregistrés : %d',
+    'Nothing was written. The encoding of the file (%s) does not have the character "%s".':
+        'Rien n\'a été écrit. L\'encodage du fichier (%s) n\'a pas le caractère "%s".',
+    'This is not a text file, or its encoding is unknown.':
+        "Ce n'est pas un fichier texte, ou son encodage est inconnu.",
+    'This is not an ordinary file': "Ce n'est pas un fichier ordinaire",
+    'No recovery copy: %s': 'Pas de copie de secours : %s',
+    'Another ded window has unsaved changes here':
+        'Une autre fenêtre ded a des modifications non enregistrées',
+    'Unsaved copies of other files: %s': "Copies non enregistrées d'autres fichiers : %s",
+    'Unsaved changes were found in files that are not open:\n%s\nOpen and restore them?':
+        'Des modifications non enregistrées existent dans des fichiers non ouverts :\n%s\nLes ouvrir et les restaurer ?',
     'Not saved: %s': 'Non enregistré : %s',
     'Nothing found, Backspace - back': 'Rien trouvé, Retour - effacer',
     'Nothing has changed yet. Type a longer password.':
@@ -1234,7 +1286,6 @@ FR = {    '  [%d lines]': '  [%d lignes]',
     'The old password stays': "L'ancien mot de passe reste",
     'Password removed, the file is open text': 'Mot de passe retiré, fichier lisible',
     'The unsaved copies were deleted': 'Copies non enregistrées supprimées',
-    'Unsaved copy kept until you edit the file': "Copie gardée jusqu'à une modification",
     'The unsaved copy was deleted': 'Copie non enregistrée supprimée',
     'There is no such offset: %s': "Ce décalage n'existe pas : %s",
     'There is no such page: %s': "Cette page n'existe pas : %s",

@@ -178,6 +178,16 @@ class KeyReader:
         self._tty_size = None
 
     def _get(self, timeout):
+        k = self._get_one(timeout)
+        if isinstance(k, str) and "\ud800" <= k <= "\udbff":
+            # Windows delivers an emoji as two halves; apart they could not be saved
+            low = self._get_one(50)
+            if isinstance(low, str) and "\udc00" <= low <= "\udfff":
+                return (k + low).encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+            return low
+        return k
+
+    def _get_one(self, timeout):
         self.win.timeout(timeout)
         try:
             return self.win.get_wch()
@@ -325,7 +335,7 @@ class KeyReader:
         end = "\x1b[201~"
         tail = ""
         idle = 0
-        while idle < 10:
+        while idle < 60:         # over a slow connection a paste comes in pieces
             k = self._get(50)
             if k is None:
                 idle += 1

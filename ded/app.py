@@ -4,25 +4,28 @@ import argparse
 import bisect
 import calendar
 import curses
+import errno
 import getpass
-import hashlib
+import io
 import itertools
 import json
 import locale
 import os
 import re
+import shutil
 import signal
 import sys
+import tempfile
 import time
 
 from . import (__version__, books, boxdraw, calc, clipboard, config, crypt, encodings, export, journal,
-               syntax, sysinfo)
+               recovery, syntax, sysinfo)
 from .calcpad import CalcPad, fits as calcpad_fits
 from .compare import CompareView
 from .autocorrect import AutoCorrect, load_user_table, user_file as autocorrect_file
 from .hexview import HexView, Source, is_binary
 from .reader import Reader
-from .buffer import Buffer, write_private
+from .buffer import Buffer, DamagedFile, stamp, store, write_private
 from .document import Document, Settings
 from .helptext import help_text
 from .i18n import _, N_, LANGUAGES, set_language, get_language
@@ -149,6 +152,8 @@ class App:
         self._rec_mark = 0
         self._start_locks = None    # passwords typed while the files are opened on start
         self.last_autosave = time.monotonic()
+        self.copies = recovery.Copies()
+        self._copy_time = 0         # how long the last recovery copies took
         self.find_results = []
         self.ring = []              # clipboard ring: [(text, is_column)]
         self.last_cmd = None
@@ -169,10 +174,13 @@ class App:
         cp = _win_utf8_console()
         try:
             curses.wrapper(self._main)
-        except Exception:
+        except SystemExit:
+            raise
+        except BaseException:       # KeyboardInterrupt too: "kill -INT" while ded is busy
             self._emergency_save()
             raise
         finally:
+            self.copies.close()
             _win_restore_console(cp)
             try:
                 self.state.save()
@@ -183,13 +191,7 @@ class App:
         """The terminal window was closed or the system shuts down: keep unsaved text."""
         def stop(num, _frame):
             signal.signal(num, signal.SIG_IGN)
-            if self.cfg["autosave"]:
-                self._autosave_all()
-            else:
-                self._emergency_save()
-            for d in self.docs:
-                self._remember(d)
-            self.state.save()
+            self._last_words()
             if num != signal.SIGTERM:
                 os._exit(128 + num)     # no terminal any more, nothing to restore there
             raise SystemExit(128 + num)
@@ -198,26 +200,91 @@ class App:
             num = getattr(signal, name, None)
             if num is not None and signal.getsignal(num) != signal.SIG_IGN:     # nohup ignores it
                 signal.signal(num, stop)
+        if WINDOWS:
+            self._catch_windows_close()
+
+    def _catch_windows_close(self):
+        """Windows has no SIGHUP: it calls a function in a thread of its own, and ends the
+        process when that returns."""
+        import ctypes
+        from ctypes import wintypes
+
+        def closing(event):
+            if event not in (2, 5, 6):      # the window is closed, log off, shutdown
+                return False
+            self._last_words()
+            return True
+        try:
+            self._on_close = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)(closing)
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(self._on_close, True)
+        except Exception:
+            pass
+
+    def _last_words(self):
+        """There is no way to ask anything any more: keep the unsaved text and the state."""
+        self._emergency_save()
+        try:
+            for d in self.docs:
+                self._remember(d)
+            self.state.save()
+        except Exception:
+            pass
 
     def _emergency_save(self):
-        saved = []
-        taken = set()
+        """Keep every unsaved text, whatever happens. Copies in the state folder are offered on
+        the next start; if that folder is of no use, look for another place."""
+        kept, elsewhere, lost = 0, [], []
         for d in self.docs:
-            if d.buf.modified:
-                base = d.buf.path or os.path.join(os.path.expanduser("~"), "ded-unnamed.txt")
-                path, n = base + ".ded-recover", 1
-                while path in taken:            # several untitled texts
-                    n += 1
-                    path = "%s-%d.ded-recover" % (base, n)
-                taken.add(path)
-                try:
-                    write_private(path, self._copy_data(d))
-                    saved.append(path)
-                except (OSError, crypt.CryptError):
-                    pass
-        if saved:
-            sys.stderr.write(_("ded: crashed. Unsaved texts were written to:\n  ")
-                             + "\n  ".join(saved) + "\n")
+            try:
+                if not self._unsaved(d):
+                    continue
+                self._write_copy(d)
+                kept += 1
+                continue
+            except Exception:
+                pass
+            path = self._rescue(d)
+            if path:
+                elsewhere.append(path)
+            else:
+                lost.append(d.buf.name)
+        out = []
+        if kept:
+            out.append(_("ded has stopped. Unsaved text is kept, start ded again to restore it."))
+        if elsewhere:
+            out.append(_("ded: crashed. Unsaved texts were written to:\n  ") + "\n  ".join(elsewhere))
+        if lost:
+            out.append(_("ded could not write the unsaved text anywhere: %s") % ", ".join(lost))
+        if out:
+            try:
+                sys.stderr.write("\n".join(out) + "\n")
+            except (OSError, ValueError):       # no terminal any more
+                pass
+
+    @staticmethod
+    def _rescue(doc):
+        """Write the text next to its file, to the home folder or to the temporary one."""
+        buf = doc.buf
+        try:
+            data = recovery.pack(buf.text())
+            if buf.lock is not None:
+                data = buf.lock.seal_copy(data)
+        except Exception:
+            return None
+        name = os.path.basename(buf.path) if buf.path else "ded-unnamed.txt"
+        folders = [os.path.dirname(os.path.abspath(buf.path))] if buf.path else []
+        for folder in folders + [os.path.expanduser("~"), tempfile.gettempdir()]:
+            base = path = os.path.join(folder, name)
+            n = 1
+            while os.path.lexists(path + ".ded-recover"):       # from an earlier crash
+                n += 1
+                path = "%s-%d" % (base, n)
+            try:
+                write_private(path + ".ded-recover", data)
+                return path + ".ded-recover"
+            except Exception:
+                pass
+        return None
 
     def _main(self, scr):
         self.scr = scr
@@ -345,6 +412,7 @@ class App:
         if not self.docs:
             self.new_doc()
         self._recover_untitled()
+        self._recover_files()
         if goto:
             self.doc.goto_line(goto)
         for name in ("config.json", "keys.json"):
@@ -396,7 +464,7 @@ class App:
         self._add_doc(d)
         return d
 
-    def open_path(self, path, codec=None, quiet=False, log=True, locks=()):
+    def open_path(self, path, codec=None, quiet=False, log=True, locks=(), restore=False):
         path = os.path.abspath(os.path.expanduser(path))
         for d in self.docs:
             if d.buf.path and os.path.abspath(d.buf.path) == path:
@@ -437,6 +505,8 @@ class App:
             if buf.mixed_eol:
                 msg += "  " + _("Mixed line endings: will be saved as %s") % (
                     {"\r\n": "CRLF", "\r": "CR"}.get(buf.eol, "LF"))
+            if buf.lossy:
+                msg = _("Not all of it is %s, saving will ask") % encodings.short_name(buf.encoding)
         else:
             if codec:
                 buf.encoding = codec
@@ -452,9 +522,9 @@ class App:
             d.top = max(0, d.r - 5)
         self._add_doc(d)
         self.state.touch(path)
-        self.message(msg)
-        self._offer_autosave(d)
-        if log and buf.lines and buf.lines[0].rstrip() == ".LOG" and buf.mtime is not None:
+        self.message(msg, error=buf.lossy)
+        self._offer_autosave(d, restore)
+        if log and buf.lines and buf.lines[0].rstrip() == ".LOG" and buf.stamp is not None:
             self._log_stamp(d)
         return d
 
@@ -468,13 +538,8 @@ class App:
 
     def close_doc(self, doc=None):
         doc = doc or self.doc
-        if doc.buf.modified:
-            r = self.ui.confirm(_("Close"), _("Save changes to \"%s\"?") % doc.buf.name,
-                                ((_("&Yes"), "yes"), (_("&No"), "no"), (_("&Cancel"), None)), cancel=None)
-            if r is None:
-                return False
-            if r == "yes" and not self.save_doc(doc):
-                return False
+        if not self._may_close(doc, _("Close")):
+            return False
         self._remember(doc)
         self._drop_autosave(doc)
         i = self.docs.index(doc)
@@ -487,6 +552,16 @@ class App:
                 p.doc = repl
                 p.top, p.left = repl.top, repl.left
         return True
+
+    def _may_close(self, doc, title):
+        """Ask about unsaved text. False: the person has changed their mind."""
+        if not self._unsaved(doc):
+            return True
+        text = _("Save changes to \"%s\"?") if doc.buf.modified else \
+            _("\"%s\" is not on the disk any more.\nSave the text again?")
+        r = self.ui.confirm(title, text % doc.buf.name,
+                            ((_("&Yes"), "yes"), (_("&No"), "no"), (_("&Cancel"), None)), cancel=None)
+        return r == "no" or r == "yes" and self.save_doc(doc)
 
     def _remember(self, doc):
         if doc.buf.path:
@@ -515,6 +590,11 @@ class App:
                 _("Write-protected file"), _("\"%s\" is write-protected.\nSave anyway?") % buf.name,
                 default=1, cancel=False):
             return self._not_saved(buf)
+        if target == buf.path and buf.lossy and not self.ui.confirm(
+                _("Encoding"), _("\"%s\" has bytes that cannot be read as %s.\nSaving will change them for good. "
+                                 "Save anyway?") % (buf.name, encodings.short_name(buf.disk_encoding)),
+                default=1, cancel=False):
+            return self._not_saved(buf)
         try:
             data = buf.encode()
         except UnicodeEncodeError as e:
@@ -525,8 +605,14 @@ class App:
                                 ((_("&Yes, UTF-8"), True), (_("&Cancel"), False)), cancel=False)
             if not r:
                 return self._not_saved(buf)
-            buf.encoding = "utf-8"
-            data = buf.encode()
+            old, buf.encoding = buf.encoding, "utf-8"
+            try:
+                data = buf.encode()
+            except UnicodeEncodeError:      # half of a character pair: only UTF-16 can hold it
+                buf.encoding = old
+                self.ui.message(_("Encoding"), _("The text has a broken character (half of a pair).\n"
+                                                 "Choose UTF-16 in Save with encoding, or delete it."), error=True)
+                return self._not_saved(buf)
         if buf.lock is None and not unprotect and not crypt.is_encrypted(data) \
                 and crypt.is_encrypted_file(target) and not self.ui.confirm(
                 _("Encrypted file"), _("\"%s\" is encrypted on the disk.\nReplace it with text that anyone can read?")
@@ -536,18 +622,21 @@ class App:
         if buf.lock is not None and not buf.lock.ready:
             self._busy(_("Encrypting..."))
         try:
-            buf.save(target, backup=self.cfg["backup"])
+            buf.save(target, self.cfg["backup"], lambda: self._copy_before_overwriting(doc))
         except crypt.CryptError as e:
             self.msg = None
             self.ui.message(_("Write error"), _("The file was not saved.") + "\n" + str(e), error=True)
             return self._not_saved(buf)
         except OSError as e:
-            r = self.ui.confirm(_("Write error"), _("Cannot save file:\n%s\n%s\n\nSave under another name?")
-                                % (target, e.strerror or e), ((_("&Yes"), True), (_("&No"), False)), cancel=False)
+            text = _("Cannot save file:\n%s\n%s\n\nSave under another name?")
+            if isinstance(e, DamagedFile):
+                buf.saved_id = -1           # the text is only here now
+                text = _("The disk has failed while writing, and the file is damaged now:\n%s\n%s\n\n"
+                         "The text is safe in ded. Save it under another name?")
+            r = self.ui.confirm(_("Write error"), text % (target, e.strerror or e), ((_("&Yes"), True), (_("&No"), False)), cancel=False)
             if r:
                 return self.save_as(doc)
             return self._not_saved(buf)
-        doc._keep_copy = False      # the recovery copy that was left for later is out of date now
         self.state.touch(target, (doc.r, doc.c))
         if self.cfg["journal"]:
             journal.add(target, self.cfg["journal_exclude"])
@@ -557,6 +646,8 @@ class App:
         self.message((_("Saved: %s  (%d lines, %s)") if buf.lock is None else
                       _("Saved with a password: %s  (%d lines, %s)")) % (buf.name, len(buf.lines),
                                                       encodings.short_name(buf.encoding)))
+        if buf.backup_error:
+            self.message(_("Saved, but without a backup copy: %s") % buf.backup_error, error=True)
         if os.path.abspath(target) == os.path.abspath(config.keys_path()):
             self._reload_keys()
         elif os.path.abspath(target) == os.path.abspath(config.config_path()):
@@ -580,12 +671,23 @@ class App:
         self.message(_("Not saved: %s") % buf.name, error=True)
         return False
 
-    def _new_file(self, title, folder, name, own=None):
+    @staticmethod
+    def _write_over(path, data):
+        """Write an exported file or a block. The old file stays if this fails."""
+        if os.path.exists(path) and not os.access(path, os.W_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        store(path, data)
+
+    def _new_file(self, title, folder, name, own=None, source=None):
         """Ask for a file to write to. An existing file, except own, is replaced only after
-        a clear yes; otherwise the name is asked for again."""
+        a clear yes; otherwise the name is asked for again. source: never this file."""
         note = None
         while True:
             path = self.ui.file_dialog(title, folder, name, must_exist=False, note=note)
+            if path and source and os.path.realpath(path) == os.path.realpath(source):
+                folder, name = os.path.split(path)
+                note = _("This is the text itself, type another name")
+                continue
             if not path or path == own or not os.path.exists(path) or self.ui.confirm(
                     title, _("File \"%s\" already exists.\nReplace it?") % os.path.basename(path),
                     ((_("&Yes"), True), (_("&No, another name"), False)), default=1, cancel=False):
@@ -1302,7 +1404,12 @@ class App:
             self.draw()
             k = self.keys.read(1000)
             if k is None:
-                self.on_idle()
+                try:
+                    self.on_idle()
+                except Exception as e:  # nor because of a check nobody has asked for
+                    self.message(_("Error: %s") % e, error=True)
+                    if os.environ.get("DED_DEBUG"):
+                        raise
                 continue
             self._dispatch(k)
             # handle queued key presses without redrawing: fast under key repeat
@@ -1315,6 +1422,7 @@ class App:
                 if k is None:
                     break
                 self._dispatch(k)
+            self.autosave(typing=True)
 
     def _dispatch(self, k):
         if self.recording is not None:
@@ -2047,15 +2155,20 @@ class App:
         self.save_as()
 
     def cmd_save_all(self):
-        n = 0
+        n = failed = 0
         cur = self.doc
         for d in self.docs:
-            if d.buf.modified:
+            if self._unsaved(d):
                 self.show_doc(d)
                 if self.save_doc(d):
                     n += 1
+                else:
+                    failed += 1
         self.show_doc(cur)
-        self.message(_("Files saved: %d") % n)
+        if failed:
+            self.message(_("NOT saved: %d, saved: %d") % (failed, n), error=True)
+        else:
+            self.message(_("Files saved: %d") % n)
 
     def _choose_encoding(self, title, current):
         codes, items = map(list, zip(*encodings.ENCODINGS))
@@ -2086,9 +2199,13 @@ class App:
         pos = self.doc.cursor
         if not self._load(b, b.path, c, [b.lock]):
             return
+        self._drop_autosave(self.doc)
         self.doc.clear_sel()
         self.doc.set_cursor(*pos)
-        self.message(_("Reloaded as %s") % encodings.display_name(c))
+        if b.lossy:
+            self.message(_("Not all of it is %s, saving will ask") % encodings.short_name(c), error=True)
+        else:
+            self.message(_("Reloaded as %s") % encodings.display_name(c))
 
     def cmd_set_eol(self):
         opts = [("\n", "LF - Unix, Linux, macOS"), ("\r\n", "CRLF - Windows, DOS"), ("\r", _("CR - classic Mac"))]
@@ -2137,14 +2254,36 @@ class App:
                 return
             mode = r
         try:
-            # before the old file is emptied: is there anything that cannot be written?
-            text.encode(self.doc.buf.encoding, encodings.errors_for(self.doc.buf.encoding))
-            with open(path, mode, encoding=self.doc.buf.encoding, newline="",
-                      errors=encodings.errors_for(self.doc.buf.encoding)) as f:
-                f.write(text.replace("\n", self.doc.buf.eol))
+            if mode == "a":
+                if not self._append(path, text):
+                    self.message(_("Nothing was written"), error=True)
+                    return
+            else:
+                codec = self.doc.buf.encoding
+                self._write_over(path, text.replace("\n", self.doc.buf.eol).encode(
+                    codec, encodings.errors_for(codec)))
             self.message(_("Block written to %s") % os.path.basename(path))
-        except (OSError, UnicodeEncodeError) as e:
+        except UnicodeEncodeError as e:
+            self.ui.message(_("Error"), _("Nothing was written. The encoding of the file (%s) does not have "
+                                          "the character \"%s\".") % (e.encoding, e.object[e.start]), error=True)
+        except OSError as e:
             self.ui.message(_("Error"), str(e), error=True)
+
+    def _append(self, path, text):
+        """Add a block to the end of a file in the encoding, with the line endings and the
+        password of that file."""
+        buf = Buffer()
+        if not self._load(buf, path):
+            return False
+        if buf.lossy:
+            self.ui.message(_("Error"), _("This is not a text file, or its encoding is unknown."), error=True)
+            return False
+        if buf.readonly:
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        last = len(buf.lines) - 1
+        buf.insert(last, len(buf.lines[last]), ("\n" if buf.lines[last] else "") + text)
+        buf.save()
+        return True
 
     def cmd_stats(self):
         lines, words, chars = self.doc.stats()
@@ -2164,14 +2303,10 @@ class App:
 
     def cmd_quit(self):
         for d in list(self.docs):
-            if d.buf.modified:
+            if self._unsaved(d):
                 self.show_doc(d)
                 self.draw()
-                r = self.ui.confirm(_("Exit"), _("Save changes to \"%s\"?") % d.buf.name,
-                                    ((_("&Yes"), "yes"), (_("&No"), "no"), (_("&Cancel"), None)), cancel=None)
-                if r is None:
-                    return
-                if r == "yes" and not self.save_doc(d):
+                if not self._may_close(d, _("Exit")):
                     return
         for d in self.docs:
             self._remember(d)
@@ -2840,9 +2975,7 @@ class App:
     def on_idle(self):
         """Once a second while no key is pressed."""
         self._check_external()
-        if self.cfg["autosave"] and time.monotonic() - self.last_autosave > 20:
-            self.last_autosave = time.monotonic()
-            self._autosave_all()
+        self.autosave()
 
     # --- autosave
     @property
@@ -2851,72 +2984,68 @@ class App:
         return (_("&Yes"), True), (_("&No, delete"), False), (_("&Later"), None)
 
     @staticmethod
-    def _copy_data(doc):
-        """The unsaved text for a recovery copy, encrypted if the file is."""
-        data = doc.buf.text().encode("utf-8", "surrogateescape")
-        return data if doc.buf.lock is None else doc.buf.lock.seal_copy(data)
+    def _unsaved(doc):
+        """Would the text be lost if this window were gone? Also true for a text without changes
+        whose file has been deleted meanwhile."""
+        b = doc.buf
+        if b.modified:
+            return True
+        return b.stamp is not None and stamp(b.path) is None and b.lines != [""]
 
-    def _autosave_dir(self):
-        return os.path.join(config.state_dir(), "autosave")
-
-    def _autosave_id(self, doc):
-        if doc.buf.path:
-            return hashlib.sha1(os.path.abspath(doc.buf.path).encode("utf-8", "surrogateescape")).hexdigest()[:20]
-        if not getattr(doc, "_auto_id", None):
-            doc._auto_id = "untitled-%d-%d" % (int(time.time()), id(doc) % 100000)
-        return doc._auto_id
+    def autosave(self, typing=False):
+        """Write recovery copies from time to time: after a pause sooner than while typing, and
+        less often if the texts are so big that it takes a noticeable time."""
+        start = time.monotonic()
+        if not self.cfg["autosave"] or \
+                start - self.last_autosave < max(15 if typing else 5, 30 * self._copy_time):
+            return
+        self._autosave_all()
+        self.last_autosave = time.monotonic()
+        self._copy_time = self.last_autosave - start
 
     def _autosave_all(self):
-        d = self._autosave_dir()
         for doc in self.docs:
-            # the edit counter too: typing on continues the same undo group
-            version = (doc.buf.state_id, doc.buf.edits)
-            if not doc.buf.modified or getattr(doc, "_autosaved", None) == version:
-                continue
             try:
-                os.makedirs(d, mode=0o700, exist_ok=True)
-                base = os.path.join(d, self._autosave_id(doc))
-                # the text may be private: other users must not be able to read the copy
-                ext, other = (".txt", ".age") if doc.buf.lock is None else (".age", ".txt")
-                write_private(base + ext + ".tmp", self._copy_data(doc))
-                os.replace(base + ext + ".tmp", base + ext)
-                if os.path.exists(base + other):
-                    os.unlink(base + other)
-                with open(base + ".json", "w", encoding="utf-8") as f:
-                    json.dump({"path": doc.buf.path and os.path.abspath(doc.buf.path),
-                               "time": time.time(), "encoding": doc.buf.encoding}, f)
-                doc._autosaved = version
-                doc._keep_copy = False      # replaced by the newer text
-            except crypt.CryptError as e:
-                self.message(str(e), error=True)
-            except OSError:
-                pass
+                if self._unsaved(doc):
+                    self._write_copy(doc)
+            except Exception as e:      # say so every time: nothing protects the text now
+                self.message(_("No recovery copy: %s") % (getattr(e, "strerror", None) or e), error=True)
+
+    def _write_copy(self, doc):
+        """Write the recovery copy, encrypted if the file is, unless the last one has all of it."""
+        b = doc.buf
+        # the edit counter too: typing on continues the same undo group
+        version = (b.path, b.state_id, b.edits, b.lock is None, b.encoding, b.eol)
+        if doc.copy is not None and doc.copied == version:
+            return
+        data = recovery.pack(b.text())
+        if b.lock is not None:
+            data = b.lock.seal_copy(data)
+        about = {"path": b.path and os.path.abspath(b.path), "time": time.time(),
+                 "encoding": b.encoding, "eol": b.eol}
+        doc.copy = self.copies.write(doc.copy, b.path, data, b.lock is not None, about)
+        doc.copied = version
+
+    def _copy_before_overwriting(self, doc):
+        try:
+            self._write_copy(doc)
+        except Exception:
+            pass                        # the file is still put back if writing fails
 
     def _drop_autosave(self, doc):
-        if getattr(doc, "_keep_copy", False):
-            return                  # the person has not decided about it yet
-        self._unlink_copy(os.path.join(self._autosave_dir(), self._autosave_id(doc)))
-        doc._autosaved = None
+        """The text is saved or was refused: its copy is not needed any more."""
+        if doc.copy is not None:
+            self.copies.drop(doc.copy)
+        doc.copy = doc.copied = None
 
-    @staticmethod
-    def _unlink_copy(base):
-        for ext in (".txt", ".age", ".json"):
-            try:
-                os.unlink(base + ext)
-            except OSError:
-                pass
-
-    def _read_copy(self, base, name, lock=None):
-        """(text, its lock or None, time) of a recovery copy; None if there is none or it stays closed."""
-        found = [base + ext for ext in (".txt", ".age") if os.path.exists(base + ext)]
-        if not found:
-            return None
+    def _read_copy(self, copy, name, lock=None):
+        """(text, its lock or None, time) of a recovery copy; None if it stays closed."""
         try:
-            path = max(found, key=os.path.getmtime)
+            path = copy.file()
             with open(path, "rb") as f:
                 data = f.read()
             when = os.path.getmtime(path)
-        except OSError:
+        except (OSError, TypeError):
             return None
         used = None
         if path.endswith(".age"):
@@ -2925,69 +3054,121 @@ class App:
             except crypt.CryptError as e:
                 self.message(str(e), error=True)
                 return None
-        return data.decode("utf-8", "surrogateescape"), used, when
+        return recovery.unpack(data), used, when
 
-    def _offer_autosave(self, doc):
-        """If a newer unsaved copy of the file was left after a crash, offer it."""
-        base = os.path.join(self._autosave_dir(), self._autosave_id(doc))
-        found = self._read_copy(base, doc.buf.name, doc.buf.lock)
-        if found is None:
-            # one that could not be read this time must not be lost
-            doc._keep_copy = os.path.exists(base + ".age") or os.path.exists(base + ".txt")
-            return
-        text, lock, when = found
-        if text == doc.buf.text():
-            self._drop_autosave(doc)
-            return
-        self.draw()
-        r = self.ui.confirm(_("Recovery"), _("An unsaved copy of \"%s\" from %s was found.\nRestore it?")
-                            % (doc.buf.name, time.strftime("%d.%m.%Y %H:%M", time.localtime(when))),
-                            self.RECOVER, cancel=None)
-        if r:
+    @staticmethod
+    def _restore_format(buf, copy):
+        """Encoding and line endings of a text that has no file on the disk."""
+        about = copy.about()
+        try:
+            buf.encoding = encodings.normalize(about["encoding"])
+        except (KeyError, LookupError, AttributeError):
+            pass
+        if about.get("eol") in ("\n", "\r\n", "\r"):
+            buf.eol = about["eol"]
+
+    def _offer_autosave(self, doc, restore=False):
+        """If an unsaved copy of the file was left by a crash, offer it. restore: the person has
+        agreed already."""
+        key = recovery.key_of(doc.buf.path)
+        for copy in self.copies.left(key):
+            found = self._read_copy(copy, doc.buf.name, doc.buf.lock)
+            if found is None:
+                return                  # one that could not be read this time must not be lost
+            text, lock, when = found
+            if text == doc.buf.text():
+                self.copies.drop(copy)
+                continue
+            if not restore:
+                self.draw()
+                r = self.ui.confirm(_("Recovery"), _("An unsaved copy of \"%s\" from %s was found.\nRestore it?")
+                                    % (doc.buf.name, time.strftime("%d.%m.%Y %H:%M", time.localtime(when))),
+                                    self.RECOVER, cancel=None, sudden=True)
+                if r is None:
+                    self.message(_("Kept, ded will ask again next time"))
+                    return
+                if not r:
+                    self.copies.drop(copy)
+                    self.message(_("The unsaved copy was deleted"))
+                    continue
             doc.set_text(text)
             if doc.buf.lock is None:
                 doc.buf.lock = lock
+            if doc.buf.stamp is None:
+                self._restore_format(doc.buf, copy)
+            doc.copy = copy
             self.message(_("Restored unsaved changes (Ctrl+Z to undo)"))
-        elif r is None:
-            doc._keep_copy = True
-            self.message(_("Unsaved copy kept until you edit the file"))
-        else:
-            self._drop_autosave(doc)
-            self.message(_("The unsaved copy was deleted"))
+            return
+        if any(c.key == key and c.window != self.copies.window and self.copies.alive(c)
+               for c in self.copies.all()):
+            self.message(_("Another ded window has unsaved changes here"), error=True)
 
     def _recover_untitled(self):
-        d = self._autosave_dir()
-        try:
-            names = [n for n in os.listdir(d) if n.startswith("untitled-") and n.endswith((".txt", ".age"))]
-        except OSError:
-            return
-        if not names:
+        known = {recovery.key_of(d.buf.path) for d in self.docs}
+        copies = [c for c in self.copies.all() if c.key not in known and not self.copies.alive(c)
+                  and (c.key == recovery.UNTITLED or not c.about().get("path"))]
+        if recovery.UNTITLED in known:
+            copies = self.copies.left(recovery.UNTITLED) + copies
+        if not copies:
             return
         self.draw()
         r = self.ui.confirm(_("Recovery"), _("Found %d unsaved untitled document(s) from the last session.\n"
-                                             "Restore them?") % len(names), self.RECOVER, cancel=None)
+                                             "Restore them?") % len(copies), self.RECOVER, cancel=None, sudden=True)
         if r is None:
             self.message(_("Kept, ded will ask again next time"))
             return
         if not r:
-            for n in names:
-                self._unlink_copy(os.path.join(d, n[:-4]))
+            for c in copies:
+                self.copies.drop(c)
             self.message(_("The unsaved copies were deleted"))
             return
-        for n in sorted(names):
-            found = self._read_copy(os.path.join(d, n[:-4]), _("Untitled"))
+        for c in reversed(copies):
+            found = self._read_copy(c, _("Untitled"))
             if found is None:
                 continue
             text, lock, _when = found
             doc = Document(Buffer(), self.settings)
             doc.buf.lock = lock
-            doc._auto_id = n[:-4]
+            self._restore_format(doc.buf, c)
+            doc.copy = c
             doc._begin("edit")
             doc.buf.insert(0, 0, text)
             doc._end()
             doc.set_cursor(0, 0)
             self.docs.append(doc)
             self.show_doc(doc)
+
+    def _recover_files(self):
+        """Unsaved changes of files that are not open now: without this nobody would hear of
+        them until the file is opened again."""
+        known = {recovery.key_of(d.buf.path) for d in self.docs}
+        copies = {}
+        for c in self.copies.all():
+            path = c.about().get("path")
+            if c.key != recovery.UNTITLED and c.key not in known and isinstance(path, str) \
+                    and not self.copies.alive(c):
+                copies.setdefault(path, []).append(c)
+        if not copies:
+            return
+        names = [os.path.basename(p) for p in copies]
+        if self.args.files:
+            self.message(_("Unsaved copies of other files: %s") % ", ".join(names), error=True)
+            return
+        shown = names[:5] + (["..."] if len(names) > 5 else [])
+        self.draw()
+        r = self.ui.confirm(_("Recovery"), _("Unsaved changes were found in files that are not open:\n%s\n"
+                                             "Open and restore them?") % "\n".join(shown),
+                            self.RECOVER, cancel=None, sudden=True)
+        if r is None:
+            self.message(_("Kept, ded will ask again next time"))
+        elif r:
+            for path in copies:
+                self.open_path(path, quiet=True, log=False, restore=True)
+        else:
+            for found in copies.values():
+                for c in found:
+                    self.copies.drop(c)
+            self.message(_("The unsaved copies were deleted"))
 
     # --- session
     def _restore_session(self):
@@ -3008,37 +3189,34 @@ class App:
     # --- file changed outside
     @staticmethod
     def _changed_on_disk(buf):
-        try:
-            # mtime is None: the file did not exist when it was opened here, now it does
-            return os.stat(buf.path).st_mtime != buf.mtime
-        except OSError:
-            return False
+        # buf.stamp is None: the file did not exist when it was opened here, now it does
+        now = stamp(buf.path)
+        return now is not None and now != buf.stamp
 
     def _check_external(self):
         panes = self.panes if self.split else [self.pane]
         for pane in panes:
             d = pane.doc
             b = d.buf
-            if not b.path or b.mtime is None:
+            if not b.path or b.stamp is None:
                 continue
-            try:
-                mt = os.stat(b.path).st_mtime
-            except OSError:
+            now = stamp(b.path)
+            if now is None:
                 if not getattr(d, "_gone", False):
                     d._gone = True
                     self.message(_("File \"%s\" was deleted or moved on disk") % b.name, error=True)
                 continue
             d._gone = False
-            if mt in (b.mtime, getattr(d, "_not_loaded", None)):
+            if now in (b.stamp, getattr(d, "_not_loaded", None)):
                 continue
-            before, b.mtime = b.mtime, mt
+            before, b.stamp = b.stamp, now
             if b.modified:
                 self.draw()
                 if not self.ui.confirm(_("File changed"),
                                        _("\"%s\" was changed by another program.\n"
                                          "Reload it and lose your changes?") % b.name,
                                        ((_("&Reload"), True), (_("&Keep mine"), False)), default=1,
-                                       cancel=False):
+                                       cancel=False, sudden=True):
                     self.message(_("Your text is kept, F2 writes it"))
                     continue
             if self.reload_doc(d):
@@ -3047,14 +3225,15 @@ class App:
                     self.message(_("No longer encrypted on the disk: %s") % b.name,
                                  error=True)
             else:           # do not ask again, but do not let saving replace it silently
-                b.mtime, d._not_loaded = before, mt
+                b.stamp, d._not_loaded = before, now
 
     def reload_doc(self, d):
         """Reload the file from disk without losing the undo history."""
         b = d.buf
         tmp = Buffer()
         try:
-            tmp.load(b.path, b.encoding, lambda data: self._unlock(data, b.name, [b.lock]))
+            codec = b.disk_encoding if b.forced else lambda data: encodings.detect_again(data, b.disk_encoding)
+            tmp.load(b.path, codec, lambda data: self._unlock(data, b.name, [b.lock]))
         except crypt.CryptError as e:
             self._tell(b.path, e)
             return False
@@ -3064,10 +3243,12 @@ class App:
         b.lock = tmp.lock or b.lock     # stays protected if another program has written open text
         d.clear_sel()
         d.set_text(tmp.text())
-        b.eol, b.big_endian = tmp.eol, tmp.big_endian
+        b.eol, b.big_endian, b.mixed_eol = tmp.eol, tmp.big_endian, tmp.mixed_eol
+        b.encoding = b.disk_encoding = tmp.encoding
+        b.lossy = tmp.lossy
         b.close_group()
         b.saved_id = b.state_id
-        b.mtime = tmp.mtime
+        b.stamp = tmp.stamp
         b.readonly = tmp.readonly
         return True
 
@@ -3397,24 +3578,35 @@ class App:
         start = os.path.dirname(base)
         if not self._may_leave(title):
             return
-        path = self._new_file(title, start, os.path.basename(base) + ext)
+        name = os.path.basename(base) + ext
+        if d.buf.path and name == os.path.basename(d.buf.path):
+            name = os.path.basename(base) + "-export" + ext     # not over the text itself
+        path = self._new_file(title, start, name, source=d.buf.path)
         if not path:
             self.message(_("Nothing was written"), error=True)
             return
         text = d.sel_text()[0] if d.has_sel() else d.buf.text()
         try:
             if ext == ".html":
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write(export.to_html(text, d.buf.name))
+                data = export.to_html(text, d.buf.name).encode("utf-8")
             elif ext == ".rtf":
-                with open(path, "w", encoding="ascii") as f:
-                    f.write(export.to_rtf(text))
+                data = export.to_rtf(text).encode("ascii")
             elif ext == ".docx":
-                export.to_docx(text, path)
-            elif ext == ".pdf":
+                out = io.BytesIO()
+                export.to_docx(text, out)
+                data = out.getvalue()
+            else:
                 self.message(_("Converting to PDF..."))
                 self.draw()
-                export.to_pdf(text, path)
+                tmp = tempfile.mkdtemp(prefix="ded-pdf-")
+                try:
+                    out = os.path.join(tmp, "document.pdf")
+                    export.to_pdf(text, out)
+                    with open(out, "rb") as f:
+                        data = f.read()
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
+            self._write_over(path, data)
         except RuntimeError as e:
             if str(e) == "office":
                 self.ui.message(_("Export"), _("PDF export needs LibreOffice (soffice).\n"

@@ -1,6 +1,7 @@
 """Checks in a real Windows console (ConPTY via pywinpty). Skipped on other systems."""
 
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -207,3 +208,37 @@ def test_windows_password(wterm, tmp_path):
     t.keys("\x1b[F", " два", "\x13")              # End, text, Ctrl+S
     t.wait_for("Saved with a password")
     assert crypt.unlock(f.read_bytes(), "пароль 1")[0].decode("utf-8") == "Секрет два"
+
+
+def test_windows_closed_console_keeps_unsaved_text(tmp_path):
+    """The console goes away without a word to ded: Windows only calls the handler of
+    _catch_windows_close(). Periodic copies are off, so nothing else can save the text."""
+    f = tmp_path / "c.txt"
+    f.write_text("start\n", encoding="utf-8")
+    conf = tmp_path / "appdata" / "ded"
+    conf.mkdir(parents=True)
+    (conf / "config.json").write_text('{"autosave": false, "autocorrect": false}', encoding="utf-8")
+    script = """if 1:
+        import os, sys, threading, time, winpty
+        p = winpty.PtyProcess.spawn([sys.executable, "-m", "ded", sys.argv[1]], dimensions=(25, 90))
+        def drain():
+            while True:
+                try:
+                    p.read(65536)
+                except Exception:
+                    return
+        threading.Thread(target=drain, daemon=True).start()
+        time.sleep(4)
+        p.write("unsaved ")
+        time.sleep(2)
+        os._exit(0)
+    """
+    env = dict(os.environ, APPDATA=str(tmp_path / "appdata"), LOCALAPPDATA=str(tmp_path / "local"),
+               PYTHONPATH=ROOT)
+    subprocess.run([sys.executable, "-c", script, str(f)], env=env, cwd=str(tmp_path), timeout=60)
+    copies = tmp_path / "local" / "ded" / "autosave"
+    end = time.time() + 15
+    while not list(copies.glob("*.txt")) and time.time() < end:
+        time.sleep(0.2)
+    assert [p.read_bytes() for p in copies.glob("*.txt")] == [b"unsaved start\n"]
+    assert f.read_text(encoding="utf-8") == "start\n"

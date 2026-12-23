@@ -3,6 +3,7 @@
 import codecs
 import errno
 import os
+import stat
 import tempfile
 import time
 
@@ -14,6 +15,8 @@ MERGEABLE = {"type", "space", "backspace", "delete", "draw"}
 UNDO_LIMIT = 5000
 # the folder does not let us create or swap files, but the file itself may still be writable
 NO_REPLACE = {errno.EACCES, errno.EPERM, errno.EBUSY, errno.EXDEV, errno.EROFS}
+# the disk (a network one, usually) does not know the command that waits for the data
+NO_SYNC = {getattr(errno, n, None) for n in ("EINVAL", "ENOSYS", "ENOTSUP", "EOPNOTSUPP")}
 
 
 class Group:
@@ -44,7 +47,11 @@ class Buffer:
         self._pending = ("edit", (0, 0))
         self.saved_id = 0
         self._oldest_id = 0     # state before the first group still in the undo history
-        self.mtime = None
+        self.stamp = None       # stamp() of the file when it was read or saved; None: no file
+        self.lossy = False      # the file has bytes that this encoding cannot write back
+        self.disk_encoding = None   # how the file on the disk is encoded
+        self.forced = False     # that was chosen by the person, not guessed
+        self.backup_error = None    # why the last save could not make the copy "file~"
         self.marks = set()      # bookmarks (line numbers)
         self._marks0 = frozenset()
         self.big_endian = False # UTF-16 with the high byte first
@@ -257,24 +264,26 @@ class Buffer:
     # ---------------------------------------------------------- files
     def load(self, path, codec=None, unlock=None):
         """unlock(data) turns an encrypted file into (data, crypt.Lock) or raises CryptError;
-        without it the file is read as it is."""
+        without it the file is read as it is. codec: a name, or guess(data) that returns one."""
         with open(path, "rb") as f:
+            # before reading: a change made in the meantime must be noticed later
+            mark = _stamp(os.fstat(f.fileno()))
             data = f.read()
         lock = None
         if unlock is not None and crypt.is_encrypted(data):
             data, lock = unlock(data)
-        self.set_data(data, codec)
+        guess = codec if callable(codec) else None
+        self.set_data(data, guess(data) if guess else codec)
+        self.forced = codec is not None and guess is None
         self.lock = self.disk_lock = lock
         self.path = path
         self.readonly = not os.access(path, os.W_OK)
-        try:
-            self.mtime = os.stat(path).st_mtime
-        except OSError:
-            self.mtime = None
+        self.stamp = mark
 
     def set_data(self, data, codec=None):
         """Take the content of a file: find out its encoding and line endings."""
         text, codec = encodings.decode(data, codec)
+        self.lossy = not encodings.lossless(data, text, codec)
         crlf = text.count("\r\n")
         lf = text.count("\n") - crlf
         cr = text.count("\r") - crlf
@@ -293,7 +302,7 @@ class Buffer:
         elif self.eol == "\r":
             self.mixed_eol = lf > 0 or crlf > 0
             text = text.replace("\r\n", "\n").replace("\r", "\n")
-        self.encoding = codec
+        self.encoding = self.disk_encoding = codec
         self.big_endian = data.startswith(codecs.BOM_UTF16_BE)
         self.set_text(text)
 
@@ -306,7 +315,8 @@ class Buffer:
             return codecs.BOM_UTF16_BE + text.encode("utf-16-be", errors)
         return text.encode(codec, errors)
 
-    def save(self, path=None, backup=False):
+    def save(self, path=None, backup=False, before_overwrite=None):
+        """before_overwrite: see store()."""
         path = path or self.path
         data = self.encode()
         if self.lock is not None:
@@ -314,87 +324,169 @@ class Buffer:
             if path == self.path and self.disk_lock is not self.lock:
                 backup = False      # the old file is open text or has another password
         real = os.path.realpath(path)
-        try:
-            old = os.stat(real)
-        except OSError:
-            old = None
-        if old is not None and backup:
+        self.backup_error = None
+        if backup and os.path.isfile(real):
             try:
                 with open(real, "rb") as src:
                     # a copy of a private file must be private too
-                    write_private(real + "~", src.read(), old.st_mode & 0o777)
-            except OSError:
-                pass
-        if not self._replace_file(real, data, old):
-            self._overwrite_file(real, data)
+                    write_private(real + "~", src.read(), os.fstat(src.fileno()).st_mode & 0o777)
+            except OSError as e:
+                self.backup_error = e.strerror or str(e)
+        store(real, data, before_overwrite)
         self.path = path
         self.disk_lock = self.lock
-        self.readonly = False
+        self.forced = self.forced or self.encoding != self.disk_encoding
+        self.disk_encoding = self.encoding
+        self.readonly = self.lossy = False
         self.close_group()
         self.saved_id = self.state_id
+        self.stamp = stamp(real)
+
+
+# ---------------------------------------------------------------- writing files
+def _stamp(st):
+    return st.st_mtime_ns, st.st_size
+
+
+def stamp(path):
+    """Changes whenever the file does; None if there is no file."""
+    try:
+        return _stamp(os.stat(path))
+    except OSError:
+        return None
+
+
+class DamagedFile(OSError):
+    """Writing has failed, and the old content could not be put back."""
+
+
+def store(path, data, before_overwrite=None):
+    """Make data the content of a file. If this fails, the old content stays.
+
+    Normally a new file is written and swapped in, so even a power cut leaves either the old or the
+    new content. That is impossible for a file with a second name (hard link), in a folder that does
+    not allow new files, and the like. Such a file is overwritten: before_overwrite() is called
+    first and must put the text in a safe place.
+    """
+    real = os.path.realpath(path)
+    try:
+        old = os.stat(real)
+    except OSError:
+        old = None
+    if old is not None and not stat.S_ISREG(old.st_mode):
+        raise OSError(errno.EINVAL, _("This is not an ordinary file"))
+    if old is not None and old.st_nlink > 1 or not _replace_file(real, data, old):
+        if before_overwrite is not None:
+            before_overwrite()
+        _overwrite_file(real, data)
+
+
+def _write_all(f, data):
+    """Write and wait until the data has reached the disk."""
+    f.write(data)
+    f.flush()
+    if os.fstat(f.fileno()).st_size != len(data):
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+    _sync(f.fileno())
+
+
+def _sync(fd):
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno not in NO_SYNC:
+            raise
+    try:                        # macOS: fsync alone leaves the data in the memory of the drive
+        import fcntl
+        fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+    except (ImportError, AttributeError, OSError):
+        pass
+
+
+def _sync_folder(folder):
+    """Make a swapped file survive a power cut."""
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:             # Windows does not open folders
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _chmod(path, mode):
+    try:
+        os.chmod(path, mode)
+    except OSError:             # a disk without permissions (FAT, some network ones)
+        pass
+
+
+def _replace_file(real, data, old, mode=None):
+    """Write a temporary file next to the target and swap it in, so a crash cannot leave
+    half a file. Return False if the folder does not allow it for an existing file."""
+    folder = os.path.dirname(real) or "."
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".ded-", dir=folder)
+    except OSError as e:
+        if old is not None and e.errno in NO_REPLACE:
+            return False
+        raise
+    try:
+        with os.fdopen(fd, "wb") as f:
+            _write_all(f, data)
+        if mode is not None:
+            _chmod(tmp, mode)
+        elif old is not None:
+            _keep_owner(tmp, old)
+            _chmod(tmp, old.st_mode & 0o7777)
+        else:
+            umask = os.umask(0)
+            os.umask(umask)
+            _chmod(tmp, 0o666 & ~umask)
         try:
-            self.mtime = os.stat(real).st_mtime
+            os.replace(tmp, real)
+        except OSError as e:
+            if old is None or e.errno not in NO_REPLACE:
+                raise
+            os.unlink(tmp)
+            return False
+    except BaseException:
+        try:
+            os.unlink(tmp)
         except OSError:
             pass
+        raise
+    _sync_folder(folder)
+    return True
 
-    @staticmethod
-    def _replace_file(real, data, old):
-        """Write a temporary file next to the target and swap it in, so a crash cannot leave
-        half a file. Return False if the folder does not allow it for an existing file."""
-        try:
-            fd, tmp = tempfile.mkstemp(prefix=".ded-", dir=os.path.dirname(real) or ".")
-        except OSError as e:
-            if old is not None and e.errno in NO_REPLACE:
-                return False
-            raise
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            if old is not None:
-                _keep_owner(tmp, old)
-                os.chmod(tmp, old.st_mode & 0o7777)
-            else:
-                umask = os.umask(0)
-                os.umask(umask)
-                os.chmod(tmp, 0o666 & ~umask)
-            try:
-                os.replace(tmp, real)
-            except OSError as e:
-                if old is None or e.errno not in NO_REPLACE:
-                    raise
-                os.unlink(tmp)
-                return False
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
-        return True
 
-    @staticmethod
-    def _overwrite_file(real, data):
-        """Write into the existing file (a writable file in a protected folder, a mounted file)."""
-        with open(real, "r+b") as f:
-            f.write(data)
-            f.truncate()
-            f.flush()
-            os.fsync(f.fileno())
+def _overwrite_file(real, data):
+    """Write into the existing file; if this fails (a full disk), put the old content back."""
+    with open(real, "r+b") as f:
+        old = f.read()
+    try:
+        _rewrite(real, data)
+    except OSError as e:
+        try:
+            _rewrite(real, old)
+        except OSError:
+            raise DamagedFile(e.errno, e.strerror)
+        raise
+
+
+def _rewrite(real, data):
+    with open(real, "r+b") as f:
+        f.truncate(len(data))
+        _write_all(f, data)
 
 
 def write_private(path, data, mode=0o600):
-    """Write a file that is never readable by more people than mode allows."""
-    try:
-        os.unlink(path)
-    except OSError:
-        pass
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    if mode != 0o600:
-        os.chmod(path, mode)
+    """Write a file that is never readable by more people than mode allows. An older file
+    of that name stays as it is until the new one is complete."""
+    _replace_file(path, data, None, mode)
 
 
 def _keep_owner(path, old):

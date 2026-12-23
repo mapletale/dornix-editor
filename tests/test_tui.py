@@ -26,6 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 F2, F10 = "\x1bOQ", "\x1b[21~"
 ESC, ENTER, DOWN, UP, HOME, END = "\x1b", "\r", "\x1b[B", "\x1b[A", "\x1b[H", "\x1b[F"
 ALT_X = "\x1bx"
+SUDDEN = "Restore it?", "Restore them?", "restore them?", "Reload it and lose"
 
 
 class Screen(pyte.Screen):
@@ -51,7 +52,8 @@ class Stream(pyte.ByteStream):
 
 
 class Term:
-    def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None):
+    def __init__(self, tmp_path, args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None,
+                 wait=1.5):
         self.rows, self.cols = rows, cols
         cfgdir = tmp_path / "cfg" / "ded"
         cfgdir.mkdir(parents=True, exist_ok=True)
@@ -74,7 +76,7 @@ class Term:
         self.screen = Screen(cols, rows)
         self.stream = Stream(self.screen)
         self.exited = None
-        self.pump(1.5)
+        self.pump(wait)
 
     def pump(self, t=0.25):
         end = time.time() + t
@@ -106,6 +108,8 @@ class Term:
         end = time.time() + timeout
         while time.time() < end:
             if needle in self.text():
+                if any(q in self.text() for q in SUDDEN):
+                    self.pump(0.6)      # such a question ignores what is typed at first
                 return True
             self.pump(0.1)
         raise AssertionError("%r not on screen:\n%s" % (needle, self.text()))

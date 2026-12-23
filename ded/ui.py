@@ -166,6 +166,8 @@ class UI:
         k = None
         while k is None:
             k = self.app.keys.read(1000)    # wakes up to notice a missed resize
+            if k is None:
+                self.app.autosave()         # a dialog may stay open for hours
         if k == "Resize":
             try:
                 curses.update_lines_cols()
@@ -220,8 +222,16 @@ class UI:
         return bool(bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED |
                               curses.BUTTON1_RELEASED))
 
-    def confirm(self, title, text, buttons=None, default=0, cancel=None):
-        """Question with buttons. Return the value of the chosen button or cancel."""
+    def _wait_for_silence(self):
+        """Drop what was typed for the text: a letter must not answer a question that has
+        just appeared by itself."""
+        end = time.monotonic() + 5
+        while time.monotonic() < end and self.app.keys.read(250) is not None:
+            pass
+
+    def confirm(self, title, text, buttons=None, default=0, cancel=None, sudden=False):
+        """Question with buttons. Return the value of the chosen button or cancel.
+        sudden: the person did not do anything to be asked, and may be typing right now."""
         if buttons is None:
             buttons = ((_("&Yes"), True), (_("&No"), False))
         sel = default
@@ -275,6 +285,10 @@ class UI:
                 if not stack:
                     bx += len(l) + gap
             self.refresh()
+            if sudden:
+                sudden = False
+                self._wait_for_silence()
+                continue                    # the window may have been resized meanwhile
             k = self.read_key()
             if k in ("Left", "S-Tab", "Up"):
                 sel = (sel - 1) % len(buttons)

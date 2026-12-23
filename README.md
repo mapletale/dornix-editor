@@ -89,10 +89,10 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Mouse**: place the cursor, drag to select, double-click a word, wheel, click the menu.
 - **System clipboard** (Windows API, wl-copy, xclip, xsel, pbcopy, and OSC 52 over ssh) and
   pasting from the terminal without a "staircase" of indents (bracketed paste).
-- **Reliability**: saving goes through a temporary file (no data loss on a crash), file
-  permissions are kept, optional backup copy `file~`; on a crash unsaved text is written to
-  `file.ded-recover`. If the terminal window is closed, unsaved text is offered back on the next start;
-  only a clear "No, delete" removes it, Esc keeps it for later.
+- **Reliability**: saving goes through a temporary file, so a crash or a full disk leaves the old file whole;
+  file permissions are kept, optional backup copy `file~`. After a crash, or if the terminal window is closed,
+  unsaved text is offered back on the next start; only a clear "No, delete" removes it, Esc keeps it for later.
+  See [What happens to your text](#what-happens-to-your-text).
   Writable files in protected folders can be saved too. Recent files and the cursor position in each are remembered.
 - **Spell checking** (English, Russian, French): mistakes are underlined as you type,
   Ctrl+F7 walks through them with suggestions, "Ignore all" and a personal dictionary.
@@ -107,7 +107,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Find in all windows** with a list of results.
 - **Export** to HTML, RTF, DOCX, PDF (PDF needs LibreOffice) and **printing** (Ctrl+P, via CUPS).
 - **Session and autosave**: started without arguments, ded reopens the files of the last session;
-  unsaved text is copied to a backup every 20 seconds and offered back after a crash.
+  unsaved text is copied to a safe place every few seconds and offered back after a crash.
 - **External changes**: if another program changes the file, it is reloaded
   (or ded asks, if you have unsaved edits). Saving never silently overwrites such changes.
 - **Custom key bindings**: Tools → Key bindings opens `keys.json`; after saving it
@@ -201,6 +201,25 @@ View and Format menus: language (`"language": "en" | "ru" | "fr"`), cursor shape
 theme, line numbers, tab width, right margin, auto wrap, AutoCorrect (`"autocorrect"`),
 ruler (`"ruler"`), optional features (`"filter"`, `"folding"`, `"trash"`, `"compare"`,
 `"calc_buttons"`, `"journal"`, `"encryption"`), date format for F5 (`"date_format"`, default `"%H:%M %d.%m.%Y"`) and more.
+
+## What happens to your text
+
+- **Saving** writes a new file, waits until the disk has it, and swaps it in. If the process is killed, the disk
+  is full or fails, you have either the old file or the new one, never a part. A file with a second name (hard
+  link), or in a folder where new files are not allowed, can only be overwritten in place. Then a recovery copy is
+  written first, and the old content is put back if writing fails.
+- **Unsaved text** is copied to `~/.local/state/ded/autosave/` (Windows: `%LOCALAPPDATA%\ded\autosave`)
+  5 seconds after you pause, and every 15 seconds while you type without a pause (less often for texts of many
+  megabytes). Each window has its own copies and never touches those of another window. If a copy cannot be
+  written, the status bar says so.
+- **Any bytes** survive opening and saving. If a file cannot be written back exactly, for example a cut-off
+  UTF-16 file, ded says so and asks before saving over it. Mixed line endings become the same; ded says that too.
+- **What ded cannot promise**: when the power goes out or the process is killed, you can lose the last seconds,
+  up to 15 while typing. After "No" to "Save changes?" the text is gone. ded cannot help if the disk itself loses
+  data, so keep backups of what matters.
+
+These promises are checked by `tests/test_safety.py`, which kills ded at every step of saving and makes every
+disk operation fail, and by `tests/test_fuzz.py`, which makes random edits and undoes them.
 
 ## Privacy
 
