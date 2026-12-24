@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 F2, F10 = "\x1bOQ", "\x1b[21~"
 ESC, ENTER, DOWN, UP, HOME, END = "\x1b", "\r", "\x1b[B", "\x1b[A", "\x1b[H", "\x1b[F"
 ALT_X = "\x1bx"
-SUDDEN = "Restore it?", "Restore them?", "restore them?", "Reload it and lose"
+LEFT, RIGHT = "\x1b[D", "\x1b[C"
 
 
 class Screen(pyte.Screen):
@@ -104,25 +104,46 @@ class Term:
     def text(self):
         return "\n".join(line.rstrip() for line in self.screen.display)
 
-    def wait_for(self, needle, timeout=5.0):
+    def wait_for(self, needle, timeout=20.0):
         end = time.time() + timeout
         while time.time() < end:
             if needle in self.text():
-                if any(q in self.text() for q in SUDDEN):
-                    self.pump(0.6)      # such a question ignores what is typed at first
                 return True
             self.pump(0.1)
         raise AssertionError("%r not on screen:\n%s" % (needle, self.text()))
 
-    def answer(self, key, needle, timeout=15.0):
-        """Answer a question that appeared by itself. ded drops keys until there is 0.25 s of
-        silence, and on a stalled machine that can take longer than wait_for() allows for. Then the
-        question stays on the screen, and the key is pressed again, as a person would do."""
-        end = time.time() + timeout
+    def _buttons(self):
+        """The look of each button of the question on the screen: the chosen one differs."""
+        for y, line in enumerate(self.screen.display):
+            if "[ " in line and " ]" in line:
+                row = self.screen.buffer[y]
+                return [(row[x].fg, row[x].bg, row[x].reverse) for x in range(self.cols)
+                        if row[x].data == "[" and row[x + 1].data == " "]
+        return []
+
+    def _press_until(self, key, done):
+        end = time.time() + 30
         while time.time() < end:
-            self.keys(key, wait=1.5)
-            if not any(q in self.text() for q in SUDDEN):
-                break
+            self.keys(key, wait=0.1)
+            again = time.time() + 2
+            while time.time() < again:
+                if done():
+                    return
+                self.pump(0.05)
+        raise AssertionError("the question does not take keys:\n" + self.text())
+
+    def answer(self, key, needle):
+        """Answer a question that appeared by itself. ded drops keys until there is 0.25 s of
+        silence, and on a busy machine nobody knows when that is over. So an arrow key is pressed
+        until it moves the choice, and back again: from then on ded takes every key."""
+        end = time.time() + 20
+        while len(set(self._buttons())) != 2 and time.time() < end:
+            self.pump(0.05)
+        first = self._buttons()
+        assert len(set(first)) == 2, "no question:\n" + self.text()
+        self._press_until(RIGHT, lambda: len(set(self._buttons())) == 2 and self._buttons() != first)
+        self._press_until(LEFT, lambda: self._buttons() == first)
+        self.keys(key)
         self.wait_for(needle)
 
     def alive(self):
@@ -132,12 +153,12 @@ class Term:
     def quit(self):
         if self.exited is None:
             self.keys(ALT_X, wait=0.2)
-            end = time.time() + 5           # slow machines: wait for exit or the question
+            end = time.time() + 20          # slow machines: wait for exit or the question
             while self.exited is None and "Save changes" not in self.text() and time.time() < end:
                 self.pump(0.1)
             if self.exited is None and "Save changes" in self.text():
                 self.keys("n", wait=0.2)
-        end = time.time() + 5
+        end = time.time() + 20
         while self.exited is None and time.time() < end:
             self.pump(0.1)
         if self.exited is None:
@@ -397,7 +418,8 @@ def test_save_asks_when_the_file_changed_on_disk(term, tmp_path):
     t.keys("n")
     assert f.read_text(encoding="utf-8") == "from another program\n"
     t.wait_for("Keep mine")
-    t.keys("k", F2)
+    t.answer("k", "Your text is kept")
+    t.keys(F2)
     t.wait_for("Saved")
     t.quit()
     assert f.read_text(encoding="utf-8") == "xone\n"
@@ -411,7 +433,7 @@ def test_closed_terminal_window_keeps_unsaved_text(term, tmp_path, sig):
     t.keys("unsaved ")
     t.wait_for("unsaved start")
     os.kill(t.pid, getattr(signal, sig))
-    end = time.time() + 5
+    end = time.time() + 20
     while t.exited is None and time.time() < end:
         t.pump(0.1)
     assert t.exited is not None
