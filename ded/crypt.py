@@ -68,7 +68,7 @@ def available():
 def require():
     if not available():
         raise CryptError("library", _("Encryption needs the \"cryptography\" library. Install it with\n"
-                                      "pipx inject ded cryptography\nor\npip install cryptography"))
+                                      "pipx inject dornix-editor cryptography\nor\npip install cryptography"))
 
 
 # ---------------------------------------------------------------- recognizing

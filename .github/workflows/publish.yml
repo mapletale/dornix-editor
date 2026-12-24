@@ -1,0 +1,52 @@
+name: publish
+
+# Uploads the version in ded/__init__.py to PyPI. Started by hand: Actions -> publish -> Run workflow.
+# PyPI trusts this workflow by its file name and environment, so no password or token is stored here.
+# A version number can be uploaded only once: raise ded.__version__ before the next release.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+      - name: The built package installs and starts
+        run: |
+          python -m venv /tmp/check
+          /tmp/check/bin/pip install dist/*.whl
+          cd /tmp
+          test "$(check/bin/ded --version)" = "ded $(check/bin/python -c 'import ded; print(ded.__version__)')"
+          check/bin/python -c "import curses, ded.app, ded.spell, ded.crypt; assert ded.crypt.available()"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  upload:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/dornix-editor/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
