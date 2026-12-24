@@ -109,9 +109,9 @@ HELP_EN = """\
   dash, quotes become “curly” or «guillemets» (Russian, French), common typos are
   fixed (teh -> the), a sentence starts with a capital letter. Ctrl+Z right after
   a correction takes it back. Your own list: Format -> AutoCorrect dictionary.
-  Open files are restored on the next start; unsaved text is autosaved
-  every 20 seconds and offered back after a crash. If a file changes on
-  disk, it is reloaded (or you are asked, if you have unsaved changes).
+  Open files are restored on the next start. Unsaved text is copied 5 seconds
+  after a pause (every 15 while you type) and offered back after a crash; only
+  "No, delete" removes the copy. If a file changes on disk, it is reloaded (or you are asked, if you have unsaved changes).
 
 ## Long texts
   Ctrl+U                  - show only the lines with a word (or without it). Commands
@@ -255,7 +255,8 @@ HELP_RU = """\
   заглавной. Ctrl+Z сразу после замены отменяет её. Свой список: Формат ->
   Словарь автозамены.
   Открытые файлы возвращаются при следующем запуске; несохранённый текст
-  автосохраняется каждые 20 секунд и предлагается после сбоя. Если файл
+  копируется через 5 секунд после паузы (при наборе - каждые 15) и предлагается
+  после сбоя; удаляет копию только ответ «Нет, удалить». Если файл
   изменили снаружи, он перечитывается (или задаётся вопрос, если есть правки).
 
 ## Длинные тексты
@@ -399,7 +400,8 @@ HELP_FR = """\
   corrigées, la phrase commence par une majuscule. Ctrl+Z juste après annule
   la correction. Votre liste : Format -> Liste de corrections.
   Les fichiers ouverts sont restaurés au démarrage suivant ; le texte non
-  enregistré est sauvegardé toutes les 20 secondes et proposé après un plantage.
+  enregistré est copié 5 secondes après une pause (toutes les 15 en tapant) et
+  proposé après un plantage ; seul « Non, supprimer » efface la copie.
   Si un fichier change sur le disque, il est rechargé (ou une question est posée).
 
 ## Textes longs

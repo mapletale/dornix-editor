@@ -45,6 +45,8 @@ class Document:
         self.top = 0
         self.left = 0
         self._draw_mem = None
+        self.copy = None        # recovery.Copy of the unsaved text
+        self.copied = None      # what that copy holds, see App._write_copy()
         self.lang = None        # syntax highlighting language
         self.prose = None       # text for people? None: judge by the file name
         self.blocked = False    # the last key would have joined lines with hidden ones between
@@ -1009,7 +1011,7 @@ class Document:
         lines = self.lines[r1:r2 + 1]
         first = leading_ws(lines[0])
         rest = leading_ws(lines[1]) if len(lines) > 1 else ""
-        words = " ".join(lines).split()
+        words = _words(" ".join(lines))
         new = wrap_words(words, self.s.right_margin, first.replace("\t", " " * self.s.tab_width),
                          rest.replace("\t", " " * self.s.tab_width), justify)
         if new != lines:
@@ -1059,7 +1061,7 @@ class Document:
         self._begin("edit")
         for r in self.shown_rows(r1, r2):
             line = self.lines[r]
-            text = line.strip()
+            text = line.strip(" \t")
             if not text:
                 continue
             w = display_width(text, tw)
@@ -1071,7 +1073,7 @@ class Document:
                 new = " " * max(0, m - w) + text
             else:
                 ind = leading_ws(line)
-                new = justify_words(text.split(), m, ind)
+                new = justify_words(_words(text), m, ind)
             if new != line:
                 self.buf.replace(r, 0, r, len(line), new)
         self.c = min(self.c, len(self.line()))
@@ -1313,6 +1315,12 @@ class Document:
         text = self.buf.text()
         words = sum(1 for w in re.finditer(r"\w+", text))
         return len(self.lines), words, len(text)
+
+
+def _words(text):
+    """Split at spaces and tabs only: str.split() would also throw away no-break and other
+    special spaces, which are a part of the text."""
+    return [w for w in re.split("[ \t]+", text) if w]
 
 
 def _case(text, mode):
