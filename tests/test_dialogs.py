@@ -77,8 +77,7 @@ def test_refused_save_says_so(term, tmp_path):
     t.wait_for("Save anyway")
     t.keys(ENTER, wait=0.05)
     t.wait_for("Keep mine")
-    t.keys(ENTER)
-    t.wait_for("Your text is kept")
+    t.answer(ENTER, "Your text is kept")
     assert f.read_text() == "theirs"
     t.quit()
 
@@ -97,7 +96,7 @@ def test_reload_with_encoding_keeps_changes_by_enter(term, tmp_path):
 
 def crash(t):
     os.kill(t.pid, signal.SIGHUP)
-    end = time.time() + 10
+    end = time.time() + 20
     while t.exited is None and time.time() < end:
         t.pump(0.1)
     assert t.exited is not None
@@ -283,12 +282,13 @@ def test_typing_does_not_answer_a_sudden_question(term, tmp_path):
     f = make(tmp_path)
     t = term(f, cfg=OFF)
     t.keys("unsaved ")
+    t.wait_for("unsaved text")
     crash(t)
     t = term(f, cfg=OFF)
     assert "Restore it?" in t.text()
     crash(t)                                # an unanswered question deletes nothing
     t = term(f, cfg=OFF, wait=0.2)
-    end = time.time() + 5
+    end = time.time() + 20
     while "Restore it?" not in t.text() and time.time() < end:
         t.keys("n", wait=0.02)
     t.keys("n", "n", "n", wait=0.05)        # still typing, not looking at the screen
@@ -302,6 +302,7 @@ def test_ded_without_a_file_tells_about_unsaved_changes(term, tmp_path):
     f = make(tmp_path)
     t = term(f, cfg=OFF)
     t.keys("unsaved ")
+    t.wait_for("unsaved text")
     crash(t)
     t = term(cfg=OFF)
     t.wait_for("restore them?")

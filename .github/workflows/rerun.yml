@@ -1,0 +1,31 @@
+name: rerun
+
+# GitHub sometimes finds no machine for a job (mostly macOS) and marks the whole run as failed, though
+# no test has failed. This starts such jobs again. A run where a job did start and fail is left alone.
+
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    # a run that somebody or a newer commit has stopped is "cancelled", not "failure"
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Start the jobs that got no machine again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+        run: |
+          gh api "$RUN/jobs?per_page=100" > jobs.json
+          failed=$(jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | length' jobs.json)
+          never_started=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length' jobs.json)
+          echo "Failed: $failed, of these never started: $never_started"
+          if [ "$failed" -gt 0 ] && [ "$failed" -eq "$never_started" ]; then
+            gh api -X POST "$RUN/rerun-failed-jobs"
+          fi
