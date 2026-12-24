@@ -9,13 +9,13 @@ description = "Dornix Editor (ded): a fast console text editor with menus, block
 readme = "README.md"
 requires-python = ">=3.8"
 authors = [{ name = "mapletale" }]
-keywords = ["editor", "terminal", "curses", "tui", "lexicon", "text"]
+keywords = ["editor", "terminal", "curses", "tui", "word processor", "text"]
 classifiers = [
     "Environment :: Console :: Curses",
     # The license is named here because Python 3.8 has no setuptools that knows license = "MIT",
     # and the older form, license = { text = "MIT" }, stops building in 2027.
     "License :: OSI Approved :: MIT License",
-    "Natural Language :: Russian",
+    "Natural Language :: English",
     "Programming Language :: Python :: 3",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
