@@ -114,6 +114,17 @@ class Term:
             self.pump(0.1)
         raise AssertionError("%r not on screen:\n%s" % (needle, self.text()))
 
+    def answer(self, key, needle, timeout=15.0):
+        """Answer a question that appeared by itself. ded drops keys until there is 0.25 s of
+        silence, and on a stalled machine that can take longer than wait_for() allows for. Then the
+        question stays on the screen, and the key is pressed again, as a person would do."""
+        end = time.time() + timeout
+        while time.time() < end:
+            self.keys(key, wait=1.5)
+            if not any(q in self.text() for q in SUDDEN):
+                break
+        self.wait_for(needle)
+
     def alive(self):
         self.pump(0.05)
         return self.exited is None
@@ -407,8 +418,7 @@ def test_closed_terminal_window_keeps_unsaved_text(term, tmp_path, sig):
     assert f.read_text(encoding="utf-8") == "start\n"
     t = term(f, cfg={"autocorrect": False})
     t.wait_for("Restore it?")
-    t.keys("y")
-    t.wait_for("unsaved start")
+    t.answer("y", "unsaved start")
     t.quit()
 
 

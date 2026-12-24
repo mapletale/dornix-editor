@@ -275,8 +275,7 @@ def test_killed_while_another_window_has_the_same_file(term, tmp_path):
     kill(one)
     t = term(f, cfg=OFF)
     t.wait_for("Restore it?")
-    t.keys("y")
-    t.wait_for("first text")
+    t.answer("y", "first text")
     t.quit()
 
 
@@ -295,8 +294,7 @@ def test_typing_does_not_answer_a_sudden_question(term, tmp_path):
     t.keys("n", "n", "n", wait=0.05)        # still typing, not looking at the screen
     t.pump(0.6)
     assert "Restore it?" in t.text()
-    t.keys("y")
-    t.wait_for("unsaved text")
+    t.answer("y", "unsaved text")
     t.quit()
 
 
@@ -308,6 +306,5 @@ def test_ded_without_a_file_tells_about_unsaved_changes(term, tmp_path):
     t = term(cfg=OFF)
     t.wait_for("restore them?")
     assert "a.txt" in t.text()
-    t.keys("y")
-    t.wait_for("unsaved text")
+    t.answer("y", "unsaved text")
     t.quit()
