@@ -1,7 +1,7 @@
 # Dornix Editor (ded)
 
 [![tests](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml/badge.svg)](https://github.com/mapletale/dornix-editor/actions/workflows/tests.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/mapletale/dornix-editor/blob/main/LICENSE)
 
 A fast text editor for the terminal: an F10 menu, a function key bar, stream and
 rectangular blocks, box drawing with line-art characters, paragraph formatting,
@@ -13,19 +13,29 @@ Written in Python (curses). Dependencies: spylls (Hunspell in pure Python) and c
 ## Installation
 
 ```sh
-pipx install git+https://github.com/mapletale/dornix-editor.git
+pipx install dornix-editor
 # or
-pip install --user git+https://github.com/mapletale/dornix-editor.git
+pip install --user dornix-editor
 # or from a cloned checkout
 pip install .
 ```
 
+The package is called `dornix-editor`, the command is `ded`.
+
 To update to the latest version:
 
 ```sh
-pipx install --force git+https://github.com/mapletale/dornix-editor.git
+pipx upgrade dornix-editor
 # or
-pip install --user -U git+https://github.com/mapletale/dornix-editor.git
+pip install --user -U dornix-editor
+```
+
+If you installed ded from GitHub before version 0.8.3, remove that copy first. Settings and
+recovery copies are kept:
+
+```sh
+pipx uninstall ded        # or: pip uninstall ded
+pipx install dornix-editor
 ```
 
 After installation the editor is started with the `ded` command:
@@ -92,7 +102,7 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
 - **Reliability**: saving goes through a temporary file, so a crash or a full disk leaves the old file whole;
   file permissions are kept, optional backup copy `file~`. After a crash, or if the terminal window is closed,
   unsaved text is offered back on the next start; only a clear "No, delete" removes it, Esc keeps it for later.
-  See [What happens to your text](#what-happens-to-your-text).
+  See [What happens to your text](https://github.com/mapletale/dornix-editor#what-happens-to-your-text).
   Writable files in protected folders can be saved too. Recent files and the cursor position in each are remembered.
 - **Spell checking** (English, Russian, French): mistakes are underlined as you type,
   Ctrl+F7 walks through them with suggestions, "Ignore all" and a personal dictionary.
@@ -150,9 +160,9 @@ Windows with Python 3.8–3.13, including inside a real pseudo-terminal and a re
   lines opposite each other, changed words highlighted, long lines wrapped. Enter goes to that place in the editor.
 - **Journal of files** (File → Journal of files): what you saved, day by day, with the time of the first and
   last save. Enter opens the file again where you left it; type `22.12` or part of a name to filter.
-  It is **off by default**: turn it on in Tools → Switch features on and off. See [Privacy](#privacy).
+  It is **off by default**: turn it on in Tools → Switch features on and off. See [Privacy](https://github.com/mapletale/dornix-editor#privacy).
 - **Password-protected files** (File → Encrypt with password): only encrypted data is on the disk, ded asks
-  for the password when it opens the file and F2 saves it encrypted again. See [Encrypted files](#encrypted-files).
+  for the password when it opens the file and F2 saves it encrypted again. See [Encrypted files](https://github.com/mapletale/dornix-editor#encrypted-files).
 - **Switch off what you do not need**: Tools → Switch features on and off. A feature that is off
   disappears from the menus and frees its keys.
 - **Hex view** (Ctrl+F3), like F3 in Norton Commander/Far: go to offset, search for
@@ -287,7 +297,7 @@ pytest
 
 ## License
 
-Dornix Editor is open source under the [MIT License](LICENSE).
+Dornix Editor is open source under the [MIT License](https://github.com/mapletale/dornix-editor/blob/main/LICENSE).
 The bundled Hunspell dictionaries in `ded/dicts` keep their own licenses
 (see the `*.LICENSE` file next to each dictionary): English from SCOWL,
 French under MPL 2.0, Russian under a BSD-style license by Alexander Lebedev.

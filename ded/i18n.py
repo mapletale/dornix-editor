@@ -554,8 +554,8 @@ RU = {    '  [%d lines]': '  [строк: %d]',
     'Encrypted file': 'Зашифрованный файл',
     'Encrypting...': 'Шифрую...',
     'Encryption': 'Шифрование',
-    'Encryption needs the "cryptography" library. Install it with\npipx inject ded cryptography\nor\npip install cryptography':
-        'Для шифрования нужна библиотека cryptography. Установите её:\npipx inject ded cryptography\nили\npip install cryptography',
+    'Encryption needs the "cryptography" library. Install it with\npipx inject dornix-editor cryptography\nor\npip install cryptography':
+        'Для шифрования нужна библиотека cryptography. Установите её:\npipx inject dornix-editor cryptography\nили\npip install cryptography',
     'Encryption: %s': 'Шифрование: %s',
     'New password': 'Новый пароль',
     'Not enough memory to check the password: %d MB are needed.':
@@ -1190,8 +1190,8 @@ FR = {    '  [%d lines]': '  [%d lignes]',
     'Encrypted file': 'Fichier chiffré',
     'Encrypting...': 'Chiffrement...',
     'Encryption': 'Chiffrement',
-    'Encryption needs the "cryptography" library. Install it with\npipx inject ded cryptography\nor\npip install cryptography':
-        'Le chiffrement demande la bibliothèque cryptography. Installez-la :\npipx inject ded cryptography\nou\npip install cryptography',
+    'Encryption needs the "cryptography" library. Install it with\npipx inject dornix-editor cryptography\nor\npip install cryptography':
+        'Le chiffrement demande la bibliothèque cryptography. Installez-la :\npipx inject dornix-editor cryptography\nou\npip install cryptography',
     'Encryption: %s': 'Chiffrement : %s',
     'New password': 'Nouveau mot de passe',
     'Not enough memory to check the password: %d MB are needed.':
