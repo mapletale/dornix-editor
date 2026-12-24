@@ -95,6 +95,14 @@ class Term:
             if pid:
                 self.exited = status
 
+    def settle(self):
+        """Read the rest of a screen that has arrived only in part: until 0.15 s of silence."""
+        end = time.time() + 5
+        while time.time() < end and select.select([self.fd], [], [], 0.15)[0]:
+            self.pump(0.05)
+            if self.exited is not None:
+                break
+
     def keys(self, *seq, wait=0.25):
         for s in seq:
             os.write(self.fd, s.encode("utf-8"))
@@ -108,6 +116,7 @@ class Term:
         end = time.time() + timeout
         while time.time() < end:
             if needle in self.text():
+                self.settle()
                 return True
             self.pump(0.1)
         raise AssertionError("%r not on screen:\n%s" % (needle, self.text()))
@@ -299,13 +308,20 @@ def test_no_cells_in_terminal_default_color(term, tmp_path, theme):
         return [(y, x) for y in range(t.screen.lines) for x in range(t.screen.columns)
                 if t.screen.buffer[y][x].bg == "default" and not t.screen.buffer[y][x].reverse]
 
-    assert not holes()
+    def check():
+        # a slow machine sends the screen in parts; a cell that ded never paints stays a hole
+        end = time.time() + 20
+        while holes() and time.time() < end:
+            t.pump(0.1)
+        assert not holes(), (holes()[:5], t.text())
+
+    check()
     t.keys(F10)
     for _i in range(9):
         t.keys("\x1b[C", wait=0.1)
-        assert not holes(), (holes()[:5], t.text())
+        check()
     t.keys(ESC, ESC, "\x14", ESC, "\x1b[1;5R", ESC)       # symbol table, hex view
-    assert not holes(), (holes()[:5], t.text())
+    check()
     t.quit()
 
 
